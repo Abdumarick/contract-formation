@@ -5,17 +5,24 @@ import csv
 import json
 import re
 import logging
+import math
 import shutil
 import secrets
 import threading
+import tempfile
 from pathlib import Path
+from uuid import uuid4
 logging.basicConfig(level=os.environ.get('LOG_LEVEL', 'INFO').upper())
 from werkzeug.utils import secure_filename
-from datetime import datetime
+from datetime import date, datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from main import parse_pdf
 from module_12_csv_import import import_generated_csv
+from module_13_date_supplements import RatePeriodError, age_band_key, rate_periods
+from module_14_guide_accommodation import GUIDE_ACCOMMODATION_NAME, guide_accommodation_rate
+from module_15_child_occupancy import add_child_occupancy_notes
+from module_16_rate_values import RATE_FIELDS, base_rate_values, rate_gap_bands, single_supplement_for_room
 
 def normalise_date(s):
     """Accept DD/MM/YYYY or YYYY-MM-DD, return DD/MM/YYYY for CSV output."""
@@ -66,7 +73,7 @@ APP_USERNAME = os.environ.get('APP_USERNAME', '').strip()
 APP_PASSWORD = os.environ.get('APP_PASSWORD', '')
 
 CONTRACTS_INDEX_FILE = 'contracts_index.json'
-_contracts_index_lock = threading.Lock()
+_contracts_index_lock = threading.RLock()
 
 
 @app.before_request
@@ -162,6 +169,122 @@ def _update_contracts_index(meta=None, remove_output_dir=None):
         app.logger.exception('Could not update contracts library index; it will be rebuilt on next load')
 
 
+def _read_contract_meta(folder):
+    path = safe_child(folder, 'meta.json')
+    if path.is_file():
+        with path.open(encoding='utf-8') as stream:
+            return json.load(stream)
+    return {}
+
+
+def _contract_revision(folder, token):
+    if not isinstance(token, str) or not re.fullmatch(r'[0-9a-f]{32}', token):
+        raise ValueError('Invalid contract revision')
+    return safe_child(folder, '.revisions', token)
+
+
+def _write_active_meta(folder, meta):
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=folder,
+                                         prefix='.meta-', suffix='.tmp', delete=False) as stream:
+            temp_path = Path(stream.name)
+            json.dump(meta, stream, indent=2, ensure_ascii=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp_path, folder / 'meta.json')
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+
+
+def _save_manual_contract(data, rows):
+    stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    token = uuid4().hex
+    existing_dir = (data.get('save_to_output_dir') or '').strip()
+    root = Path(app.config['OUTPUT_FOLDER']).resolve()
+    name = existing_dir or f'manual_{stamp}_{token}'
+    if any(part in name for part in ('/', '\\', '..', ':')):
+        raise ValueError('Invalid saved contract folder')
+    folder = safe_child(root, name)
+    if folder != root / name:
+        raise ValueError('Invalid saved contract folder')
+
+    with _contracts_index_lock:
+        if existing_dir:
+            if not folder.is_dir():
+                raise FileNotFoundError(name)
+        else:
+            folder.mkdir()
+        revision = _contract_revision(folder, token)
+        filename = f"{safe_file_stem(data['hotel_name'])}_{stamp}_{token}.csv"
+        csv_path = revision / filename
+        form_path = revision / 'entry_data.json'
+        meta = {
+            'source': 'manual',
+            'hotel_name': data['hotel_name'].strip(),
+            'hotel_group': data.get('hotel_group') or 'Single',
+            'location': data.get('location_name') or '',
+            'csv_file': filename,
+            'xlsx_file': None,
+            'row_count': len(rows),
+            'created_at': datetime.now().isoformat(),
+            'output_dir': name,
+            'contract_year': data.get('contract_year', ''),
+            'base_plan': data.get('base_plan', ''),
+            'revision': token,
+        }
+        revision.mkdir(parents=True)
+        try:
+            with csv_path.open('w', newline='', encoding='utf-8') as stream:
+                writer = csv.DictWriter(stream, fieldnames=CSV_COLUMNS)
+                writer.writeheader()
+                writer.writerows(rows)
+                stream.flush()
+                os.fsync(stream.fileno())
+            with form_path.open('w', encoding='utf-8') as stream:
+                saved = dict(data)
+                saved.pop('save_to_output_dir', None)
+                json.dump(saved, stream, indent=2, ensure_ascii=False)
+                stream.flush()
+                os.fsync(stream.fileno())
+            # Invalidate the derived cache before switching the active revision.
+            Path(_contracts_index_path()).unlink(missing_ok=True)
+            _write_active_meta(folder, meta)
+        except Exception:
+            csv_path.unlink(missing_ok=True)
+            form_path.unlink(missing_ok=True)
+            revision.rmdir()
+            if not existing_dir:
+                revision.parent.rmdir()
+                folder.rmdir()
+            raise
+        return meta
+
+
+def _stay_preview(periods, arrival, departure):
+    """Return consecutive nights, including gaps, with checkout excluded."""
+    result = []
+
+    def add_period(first, stop, rates):
+        result.append({
+            'start': date.fromordinal(first).isoformat(),
+            'end': date.fromordinal(stop - 1).isoformat(),
+            'nights': stop - first,
+            'rates': rates,
+        })
+
+    next_night = arrival
+    for (first, stop), rates in sorted(periods.items()):
+        if first > next_night:
+            add_period(next_night, first, [])
+        add_period(first, stop, rates)
+        next_night = stop
+    if next_night < departure:
+        add_period(next_night, departure, [])
+    return result
+
+
 # ── CSV column order (matches CRM schema) ────────────────────────────────────
 CSV_COLUMNS = [
     'location_name', 'hotel_name', 'hotel_group', 'hotel_desc',
@@ -171,6 +294,7 @@ CSV_COLUMNS = [
     'cost', 'single_supplement', 'hb_supplement', 'fb_supplement',
     'start_date', 'end_date',
 ]
+SEASON_OVERRIDE_FIELDS = {'cost', 'single_supp', 'hb_supp', 'fb_supp'}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -192,10 +316,14 @@ def upload_file():
     try:
         filename  = secure_filename(file.filename)
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        filepath  = os.path.join(app.config['UPLOAD_FOLDER'], f'{timestamp}_{filename}')
+        token = uuid4().hex
+        staging = Path(app.config['UPLOAD_FOLDER'], token)
+        staging.mkdir()
+        filepath = str(staging / f'{timestamp}_{filename}')
         file.save(filepath)
 
-        output_dir    = os.path.join(app.config['OUTPUT_FOLDER'], f'output_{timestamp}')
+        output_name   = f'output_{timestamp}_{token}'
+        output_dir    = os.path.join(app.config['OUTPUT_FOLDER'], output_name)
         year_override = request.form.get('year', '').strip() or None
 
         result = parse_pdf(pdf_path=filepath, output_dir=output_dir, year_override=year_override)
@@ -226,7 +354,7 @@ def upload_file():
             'xlsx_file':    os.path.basename(result['xlsx']) if result.get('xlsx') else None,
             'row_count':    len(rows_data),
             'created_at':   datetime.now().isoformat(),
-            'output_dir':   f'output_{timestamp}',
+            'output_dir':   output_name,
         }
         with open(os.path.join(output_dir, 'meta.json'), 'w', encoding='utf-8') as f:
             json.dump(meta, f, indent=2)
@@ -238,13 +366,14 @@ def upload_file():
             'success':    True,
             'message':    'PDF processed successfully!',
             'csv_file':   os.path.basename(csv_path),
-            'output_dir': f'output_{timestamp}',
+            'output_dir': output_name,
             'excel_file': os.path.basename(result['xlsx']) if result.get('xlsx') else None,
         })
     except Exception as e:
         return error_response('Error processing PDF', e)
 
 
+@app.post('/manual/preview', endpoint='preview_manual_rates')
 @app.route('/manual', methods=['POST'])
 def manual_entry():
     """
@@ -260,7 +389,8 @@ def manual_entry():
         age_bands:    [{label, min_age, max_age, discount, notes}, ...],
         hb_supplement, fb_supplement,
         meal_costs:   {breakfast, lunch, dinner},
-        extra_supplements: [{name, amount, season}, ...],
+        extra_supplements: [{name, override_type, override_types, ...}, ...],
+        guide_accommodation: {amount, basis, group_count, coverage, season_ids, start, end} or null,
     }
 
     Single supplement rule
@@ -285,27 +415,105 @@ def manual_entry():
         cost_matrix = data.get('cost_matrix', {})   # {sid: {colId: cost}}
         date_ranges = data.get('date_ranges', [])   # [{sid, start, end}]
         age_bands   = data.get('age_bands',   [])
+        extra_supplements = data.get('extra_supplements', [])
         hb_global   = float(data.get('hb_supplement', 0))
         fb_global   = float(data.get('fb_supplement', 0))
 
         if not hotel_name:
-            return jsonify({'error': 'hotel_name is required'}), 400
+            return jsonify({'error': 'Hotel name is required.', 'field': 'hotel_name'}), 400
         if not season_rows:
-            return jsonify({'error': 'Add at least one season row in the rate table'}), 400
+            return jsonify({'error': 'Add at least one season row in the rate table.', 'field': 'season_rows'}), 400
         if not room_cols:
-            return jsonify({'error': 'Add at least one room column in the rate table'}), 400
+            return jsonify({'error': 'Add at least one room column in the rate table.', 'field': 'room_cols'}), 400
         if not date_ranges:
-            return jsonify({'error': 'Add at least one date range'}), 400
+            return jsonify({'error': 'Add at least one date range.', 'field': 'date_ranges'}), 400
 
         # sid → season name lookup
         season_name_map = {s['sid']: s['name'] for s in season_rows}
         app.logger.debug(f"[manual] season_name_map={season_name_map}")
         app.logger.debug(f"[manual] age_bands={age_bands}")
-        app.logger.debug(f"[manual] extra_supplements={data.get('extra_supplements', [])}")
+        app.logger.debug(f"[manual] extra_supplements={extra_supplements}")
 
         # Use age bands exactly as entered — no auto-injection of infant or any preset
         if not age_bands:
-            return jsonify({'error': 'Add at least one age band'}), 400
+            return jsonify({'error': 'Add at least one age band.', 'field': 'age_bands'}), 400
+        season_overrides = []
+        for index, supplement in enumerate(extra_supplements):
+            override_type = supplement.get('override_type')
+            if override_type == 'season_override':
+                fields = supplement.get('override_types')
+                if (not isinstance(fields, list) or not fields
+                        or any(not isinstance(field, str) or field not in SEASON_OVERRIDE_FIELDS for field in fields)):
+                    name = supplement.get('name') or 'the extra supplement'
+                    return jsonify({'error': f'Choose valid override fields for {name}.',
+                                    'field': 'extra_supplements', 'index': index}), 400
+                season_overrides.append((fields, supplement))
+            elif isinstance(override_type, str) and override_type in SEASON_OVERRIDE_FIELDS:
+                season_overrides.append(((override_type,), supplement))
+        season_overrides.sort(key=lambda rule: bool(rule[1].get('csv_exact')))
+
+        error_field = 'child_occupancy'
+        try:
+            room_desc = add_child_occupancy_notes(room_desc, age_bands)
+            error_field = 'date_ranges'
+            periods = rate_periods(
+                date_ranges,
+                extra_supplements,
+                {room.get('colId', '') for room in room_cols},
+                {age_band_key(band.get('label', 'adult'), int(band.get('min_age', 0)),
+                              int(band.get('max_age', 99))) for band in age_bands},
+                season_name_map.keys(),
+            )
+            error_field = 'guide_accommodation'
+            guide_rate = guide_accommodation_rate(data.get('guide_accommodation'), date_ranges)
+            if guide_rate and any(room.get('name', '').strip().casefold() == GUIDE_ACCOMMODATION_NAME.casefold()
+                                  for room in room_cols):
+                error_field = 'room_cols'
+                raise ValueError('A room already uses the name Guide / Driver Accommodation. '
+                                 'Rename that room before adding a separate guide / driver rate.')
+        except RatePeriodError as exc:
+            return jsonify({'error': str(exc), 'field': exc.field, 'index': exc.index}), 400
+        except ValueError as exc:
+            return jsonify({'error': str(exc), 'field': error_field}), 400
+
+        csv_gaps = rate_gap_bands(data)
+        active_bands = {(int(band.get('min_age', 0)), int(band.get('max_age', 99))) for band in age_bands}
+        skipped_cells = set()
+        for sid in dict.fromkeys(period[0] for period in periods):
+            for room in room_cols:
+                col_id = room['colId']
+                cost = (cost_matrix.get(sid) or {}).get(col_id)
+                if cost in (None, '') and active_bands <= csv_gaps.get((sid, col_id), set()):
+                    skipped_cells.add((sid, col_id))
+                    continue
+                try:
+                    valid_rate = not isinstance(cost, bool) and math.isfinite(float(cost)) and float(cost) >= 0
+                except (TypeError, ValueError, OverflowError):
+                    valid_rate = False
+                if not valid_rate:
+                    return jsonify({
+                        'error': f"Enter a valid rate for {room['name']} in {season_name_map[sid]}. "
+                                 'Enter 0 for a complimentary rate.',
+                        'field': 'cost_matrix', 'sid': sid, 'col_id': col_id,
+                    }), 400
+
+        previewing = request.endpoint == 'preview_manual_rates'
+        preview_periods = {}
+        if previewing:
+            room_id = request.args.get('room')
+            stay = 'check_in' in request.args or 'check_out' in request.args
+            try:
+                arrival = date.fromisoformat(request.args.get('check_in' if stay else 'date', '')).toordinal()
+                departure = (date.fromisoformat(request.args.get('check_out', '')).toordinal()
+                             if stay else arrival + 1)
+            except ValueError:
+                return jsonify({'error': 'Choose valid check-in and check-out dates.' if stay
+                                else 'Choose a valid night to preview.'}), 400
+            if departure <= arrival:
+                return jsonify({'error': 'Check-out must be after check-in.'}), 400
+            room_cols = [room for room in room_cols if room['colId'] == room_id]
+            if not room_cols:
+                return jsonify({'error': 'Choose a room to preview.'}), 400
 
         rows = []
         for room in room_cols:
@@ -313,39 +521,42 @@ def manual_entry():
             max_cap      = max(int(room.get('max_cap', 1)), 1)
             basis        = room.get('cost_basis', 'per_room')
             col_id       = room.get('colId', '')
-            sgl_override      = float(room.get('sgl_override', 0) or 0)
-            sgl_override_type = room.get('sgl_override_type', 'usd')  # 'usd' | 'pct'
 
-            for dr in date_ranges:
-                sid        = dr.get('sid', '')
-                start_date = normalise_date(dr.get('start', ''))
-                end_date   = normalise_date(dr.get('end',   ''))
+            for sid, start, end, active_charges in periods:
+                cell = (sid, col_id)
+                if cell in skipped_cells:
+                    continue
+                if previewing:
+                    first = max(arrival, datetime.strptime(start, '%d/%m/%Y').toordinal())
+                    stop = min(departure, datetime.strptime(end, '%d/%m/%Y').toordinal() + 1)
+                    if first >= stop:
+                        continue
+                    preview_rates = preview_periods.setdefault((first, stop), [])
+                start_date = normalise_date(start)
+                end_date = normalise_date(end)
 
-                raw_cost = float((cost_matrix.get(sid) or {}).get(col_id, 0) or 0)
+                raw_cost = float(cost_matrix[sid][col_id])
 
                 if basis == 'per_room':
                     cost_pp = round(raw_cost / max_cap, 2)
                 else:
                     cost_pp = raw_cost
 
-                # Single supplement base: respect unit type
-                if sgl_override > 0:
-                    if sgl_override_type == 'pct':
-                        sgl_supp = round(cost_pp * sgl_override / 100.0, 2)
-                    else:
-                        sgl_supp = sgl_override
-                else:
-                    sgl_supp = cost_pp if max_cap > 1 else 0.0
+                sgl_supp = single_supplement_for_room(cost_pp, room)
 
                 # Check if any extra supplement overrides single/hb/fb for this room
-                def get_extra_override(otype, band_label, season_name='', band_min=None, band_max=None):
-                    for xs in data.get('extra_supplements', []):
-                        if xs.get('override_type') != otype: continue
+                def get_extra_override(otype, band_label, band_min, band_max, *, csv_only=False):
+                    for fields, xs in season_overrides:
+                        if otype not in fields: continue
+                        exact = xs.get('csv_exact')
+                        if csv_only and not exact: continue
                         xs_rooms = xs.get('rooms') or ([xs.get('room')] if xs.get('room') else [])
                         xs_bands = xs.get('bands') or ([xs.get('band')] if xs.get('band') else [])
                         xs_rooms = [r for r in xs_rooms if r]
                         xs_bands = [b for b in xs_bands if b]
-                        if xs_rooms and room_name not in xs_rooms: continue
+                        if exact:
+                            if col_id not in (xs.get('room_ids') or []) or not xs_bands: continue
+                        elif xs_rooms and room_name not in xs_rooms: continue
                         # Band matching: values look like "child_13_16"; empty list means all bands.
                         if xs_bands:
                             band_matches = False
@@ -366,13 +577,9 @@ def manual_entry():
                                 continue
                         season_amounts = xs.get('season_amounts', [])
                         if season_amounts:
-                            match = next((sa for sa in season_amounts
-                                          if sa.get('season','') == season_name), None)
-                            app.logger.debug(
-                                f"[override] type={otype} bands={xs_bands} "
-                                f"band_label={band_label} min={band_min} max={band_max} "
-                                f"season='{season_name}' match={match}"
-                            )
+                            match = next((sa for sa in season_amounts if
+                                          (sa.get('season_id') == sid if exact else
+                                           sa.get('season', '') == season_name_map[sid])), None)
                             if not match:
                                 continue
                             amt      = float(match.get('amount', 0) or 0)
@@ -389,47 +596,24 @@ def manual_entry():
                     min_age       = int(band.get('min_age', 0))
                     max_age       = int(band.get('max_age', 99))
                     discount      = float(band.get('discount', 100))
-                    discount_type = band.get('discount_type', 'pct')
-                    hbfb_mode     = band.get('hbfb_mode', 'apply_discount')
-                    child_hb_amt  = float(band.get('child_hb', 0) or 0)
-                    child_fb_amt  = float(band.get('child_fb', 0) or 0)
+                    gaps = csv_gaps.get(cell, set())
+                    if (min_age, max_age) in gaps and not active_bands <= gaps:
+                        continue
+                    prices = base_rate_values(cost_pp, sgl_supp, band, hb_global, fb_global)
+                    for key, field in RATE_FIELDS.items():
+                        override = get_extra_override(key, label, min_age, max_age,
+                                                      csv_only=discount == 0 and key in ('cost', 'single_supp'))
+                        if override is not None:
+                            prices[field] = override
+                    row_cost = prices['cost']
+                    band_key = age_band_key(label, min_age, max_age)
+                    night_charge = sum(amounts.get(band_key, 0)
+                                       for rooms, amounts in active_charges if col_id in rooms)
+                    single_supplement = prices['single_supplement']
+                    if single_supplement > 0 and night_charge:
+                        single_supplement = round(single_supplement + night_charge, 2)
 
-                    # Zero-cost bands still may carry HB/FB meal supplements.
-                    if discount == 0:
-                        row_cost = 0.0
-                        row_sgl  = 0.0
-                    else:
-                        if discount_type == 'usd':
-                            row_cost = round(float(discount), 2)
-                        else:
-                            row_cost = round(cost_pp * (discount / 100.0), 2)
-
-                        # Cost override — replaces the base room rate for this band/room/season
-                        cost_xs = get_extra_override('cost', label, season_name_map.get(sid,''), min_age, max_age)
-                        if cost_xs is not None:
-                            row_cost = cost_xs
-
-                        sgl_xs  = get_extra_override('single_supp', label, season_name_map.get(sid,''), min_age, max_age)
-                        row_sgl = sgl_xs if sgl_xs is not None else sgl_supp
-
-                    if label in ('child', 'infant'):
-                        if hbfb_mode == 'same_as_adult':
-                            base_hb, base_fb = hb_global, fb_global
-                        elif hbfb_mode == 'custom':
-                            base_hb, base_fb = child_hb_amt, child_fb_amt
-                        else:
-                            f = (discount / 100.0) if discount_type == 'pct' else 1.0
-                            base_hb = round(hb_global * f, 2)
-                            base_fb = round(fb_global * f, 2)
-                    else:
-                        base_hb, base_fb = hb_global, fb_global
-
-                    hb_xs  = get_extra_override('hb_supp', label, season_name_map.get(sid,''), min_age, max_age)
-                    fb_xs  = get_extra_override('fb_supp', label, season_name_map.get(sid,''), min_age, max_age)
-                    row_hb = hb_xs if hb_xs is not None else base_hb
-                    row_fb = fb_xs if fb_xs is not None else base_fb
-
-                    rows.append({
+                    row = {
                         'location_name':          location_name,
                         'hotel_name':             hotel_name,
                         'hotel_group':            '',
@@ -445,74 +629,61 @@ def manual_entry():
                         'max_age':                max_age,
                         'min_pax':                1,
                         'max_pax':                max_cap,
-                        'cost':                   row_cost,
-                        'single_supplement':      row_sgl,
-                        'hb_supplement':          row_hb,
-                        'fb_supplement':          row_fb,
+                        'cost':                   round(row_cost + night_charge, 2) if night_charge else row_cost,
+                        'single_supplement':      single_supplement,
+                        'hb_supplement':          prices['hb_supplement'],
+                        'fb_supplement':          prices['fb_supplement'],
                         'start_date':             start_date,
                         'end_date':               end_date,
-                    })
+                    }
+                    if previewing:
+                        preview_rates.append({
+                            'label': label, 'min_age': min_age, 'max_age': max_age,
+                            'base': row_cost, 'festival': night_charge, 'final': row['cost'],
+                            'single_supplement': single_supplement,
+                        })
+                    else:
+                        rows.append(row)
 
-        # Write CSV
-        timestamp  = datetime.now().strftime('%Y%m%d_%H%M%S')
-        save_to_output_dir = (data.get('save_to_output_dir') or '').strip()
-        if save_to_output_dir:
-            if '/' in save_to_output_dir or '\\' in save_to_output_dir or '..' in save_to_output_dir:
-                return jsonify({'error': 'Invalid saved contract folder'}), 400
-            output_dir_name = save_to_output_dir
-            output_dir = os.path.join(app.config['OUTPUT_FOLDER'], output_dir_name)
-            if not os.path.isdir(output_dir):
-                return jsonify({'error': 'Saved contract folder was not found'}), 404
-            for old_file in os.listdir(output_dir):
-                if old_file.lower().endswith('.csv'):
-                    os.remove(os.path.join(output_dir, old_file))
-        else:
-            output_dir_name = f'manual_{timestamp}'
-            output_dir = os.path.join(app.config['OUTPUT_FOLDER'], output_dir_name)
-        os.makedirs(output_dir, exist_ok=True)
+        if previewing:
+            if not stay:
+                return jsonify({'success': True, 'currency': 'USD',
+                                'rates': preview_periods.get((arrival, departure), [])})
+            return jsonify({'success': True, 'currency': 'USD', 'nights': departure - arrival,
+                            'periods': _stay_preview(preview_periods, arrival, departure)})
+        if not rows:
+            return jsonify({'error': 'Enter at least one room rate for a covered date.', 'field': 'cost_matrix'}), 400
+        if guide_rate:
+            guide_row = {
+                **rows[0],
+                'room_name': GUIDE_ACCOMMODATION_NAME,
+                'room_desc': guide_rate['description'],
+                'max_cap': 1,
+                'min_age': 0,
+                'max_age': 99,
+                'min_pax': 1,
+                'max_pax': 1,
+                'cost': guide_rate['amount'],
+                'single_supplement': 0,
+                'hb_supplement': 0,
+                'fb_supplement': 0,
+            }
+            rows.extend({**guide_row, 'start_date': start, 'end_date': end}
+                        for start, end in guide_rate['periods'])
 
-        safe_name = safe_file_stem(hotel_name)
-        csv_file  = f'{safe_name}_{timestamp}.csv'
-        csv_path  = os.path.join(output_dir, csv_file)
-
-        with open(csv_path, 'w', newline='', encoding='utf-8') as f:
-            writer = csv.DictWriter(f, fieldnames=CSV_COLUMNS)
-            writer.writeheader()
-            writer.writerows(rows)
-
-        # Save metadata for contracts library
-        meta = {
-            'source':      'manual',
-            'hotel_name':  hotel_name,
-            'hotel_group': data.get('hotel_group', '') or 'Single',
-            'location':    data.get('location_name', '') or '',
-            'csv_file':    csv_file,
-            'xlsx_file':   None,
-            'row_count':   len(rows),
-            'created_at':  datetime.now().isoformat(),
-            'output_dir':  output_dir_name,
-            'contract_year': data.get('contract_year', ''),
-            'base_plan':   data.get('base_plan', ''),
-        }
-        with open(os.path.join(output_dir, 'meta.json'), 'w', encoding='utf-8') as f:
-            json.dump(meta, f, indent=2)
-
-        # Save full form data for re-edit
-        meta_path = os.path.join(output_dir, 'entry_data.json')
-        saved_form_data = dict(data)
-        saved_form_data.pop('save_to_output_dir', None)
-        with open(meta_path, 'w', encoding='utf-8') as f:
-            json.dump(saved_form_data, f, indent=2, ensure_ascii=False)
-        indexed_meta = dict(meta)
-        indexed_meta['has_entry_data'] = True
-        _update_contracts_index(meta=indexed_meta)
+        try:
+            meta = _save_manual_contract(data, rows)
+        except FileNotFoundError:
+            return jsonify({'error': 'Saved contract folder was not found.'}), 404
+        except ValueError as exc:
+            return jsonify({'error': str(exc)}), 400
 
         return jsonify({
             'success':    True,
             'hotel_name': hotel_name,
             'row_count':  len(rows),
-            'csv_file':   csv_file,
-            'output_dir': output_dir_name,
+            'csv_file':   meta['csv_file'],
+            'output_dir': meta['output_dir'],
         })
 
     except Exception as e:
@@ -563,12 +734,16 @@ def import_generated_csv_route():
     try:
         filename = secure_filename(file.filename)
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        filepath = os.path.join(app.config['UPLOAD_FOLDER'], f'csv_import_{timestamp}_{filename}')
+        staging = Path(app.config['UPLOAD_FOLDER'], f'csv_import_{timestamp}_{uuid4().hex}')
+        staging.mkdir()
+        filepath = staging / filename
         file.save(filepath)
 
         data = import_generated_csv(filepath)
         return jsonify(data)
 
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 422
     except Exception as e:
         return error_response('Could not import CSV', e)
 
@@ -577,7 +752,12 @@ def import_generated_csv_route():
 @app.route('/download/<output_dir>/<filename>')
 def download_file(output_dir, filename):
     try:
-        file_path = safe_child(app.config['OUTPUT_FOLDER'], output_dir, filename)
+        folder = safe_child(app.config['OUTPUT_FOLDER'], output_dir)
+        file_path = safe_child(folder, filename)
+        if not file_path.is_file():
+            versioned = re.search(r'_([0-9a-f]{32})\.csv$', filename)
+            if versioned:
+                file_path = safe_child(_contract_revision(folder, versioned.group(1)), filename)
         if not file_path.is_file():
             return jsonify({'error': 'File not found'}), 404
         return send_file(file_path, as_attachment=True)
@@ -634,6 +814,11 @@ def library():
 @app.route('/api/contracts')
 def list_contracts():
     """Return the cached library index, rebuilding it with the legacy scan if needed."""
+    with _contracts_index_lock:
+        return _list_contracts()
+
+
+def _list_contracts():
     out_dir = app.config['OUTPUT_FOLDER']
     contracts = []
     try:
@@ -690,12 +875,17 @@ def list_contracts():
             except Exception:
                 continue
 
-        # Find actual files on disk (in case they were renamed / added)
+        # Published revisions own the CSV and editor data. Older records keep their root layout.
         files = os.listdir(folder)
         meta['output_dir'] = d
-        meta['csv_file']   = next((f for f in files if f.endswith('.csv')), meta.get('csv_file'))
+        current = _contract_revision(folder, meta['revision']) if meta.get('revision') else Path(folder)
+        if meta.get('revision'):
+            csv_name = meta.get('csv_file')
+            meta['csv_file'] = csv_name if csv_name and safe_child(current, csv_name).is_file() else None
+        else:
+            meta['csv_file'] = next((f for f in files if f.endswith('.csv')), meta.get('csv_file'))
         meta['xlsx_file']  = next((f for f in files if f.endswith(('.xlsx','.xls'))), meta.get('xlsx_file'))
-        meta['has_entry_data'] = os.path.exists(os.path.join(folder, 'entry_data.json'))
+        meta['has_entry_data'] = (current / 'entry_data.json').is_file()
 
         # Derive timestamp label from folder name
         parts = d.replace('manual_','').replace('output_','')
@@ -725,28 +915,59 @@ def delete_contract(output_dir):
         folder = safe_child(app.config['OUTPUT_FOLDER'], output_dir)
     except ValueError:
         return jsonify({'error': 'Invalid folder name'}), 400
-    if not folder.is_dir():
-        return jsonify({'error': 'Folder not found'}), 404
-    shutil.rmtree(folder)
-    _update_contracts_index(remove_output_dir=output_dir)
+    with _contracts_index_lock:
+        if not folder.is_dir():
+            return jsonify({'error': 'Folder not found'}), 404
+        shutil.rmtree(folder)
+        _update_contracts_index(remove_output_dir=output_dir)
     return jsonify({'success': True})
 
 
 @app.route('/api/contracts/<output_dir>/entry_data')
 def get_entry_data(output_dir):
-    """Return the saved form JSON for re-loading into the manual entry form."""
-    if '/' in output_dir or '..' in output_dir:
+    """Load the saved form or offer an editable copy from a library CSV."""
+    if '/' in output_dir or '\\' in output_dir or '..' in output_dir:
         return jsonify({'error': 'Invalid folder'}), 400
     try:
-        path = safe_child(app.config['OUTPUT_FOLDER'], output_dir, 'entry_data.json')
+        folder = safe_child(app.config['OUTPUT_FOLDER'], output_dir)
+        meta = _read_contract_meta(folder)
+        current = _contract_revision(folder, meta['revision']) if meta.get('revision') else folder
+        path = safe_child(current, 'entry_data.json')
     except ValueError:
         return jsonify({'error': 'Invalid folder'}), 400
-    if not path.is_file():
+    if path.is_file():
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+        data['_output_dir'] = output_dir
+        return jsonify(data)
+    if request.args.get('from_csv') != '1' or not folder.is_dir():
         return jsonify({'error': 'No entry data saved for this contract'}), 404
-    with open(path, encoding='utf-8') as f:
-        data = json.load(f)
-    data['_output_dir'] = output_dir
-    return jsonify(data)
+
+    try:
+        csv_files = [file for file in current.iterdir()
+                     if file.suffix.lower() == '.csv' and not file.is_symlink() and file.is_file()]
+        if not csv_files:
+            return jsonify({'error': 'No CSV saved for this contract'}), 404
+    except FileNotFoundError:
+        return jsonify({'error': 'The saved contract is unavailable'}), 404
+    except (OSError, ValueError) as exc:
+        return error_response('Could not read the saved contract', exc)
+
+    try:
+        if not isinstance(meta, dict):
+            meta = {}
+        preferred = next((file for file in csv_files if file.name == meta.get('csv_file')), None)
+        csv_path = preferred or max(csv_files, key=lambda file: (file.stat().st_mtime_ns, file.name))
+        data = import_generated_csv(csv_path)
+        for key in ('base_plan', 'contract_year'):
+            if meta.get(key):
+                data[key] = meta[key]
+        data['_from_library_csv'] = True
+        return jsonify(data)
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 422
+    except OSError as exc:
+        return error_response('Could not read the saved CSV', exc)
 
 
 if __name__ == '__main__':

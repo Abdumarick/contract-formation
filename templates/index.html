@@ -10,6 +10,7 @@
         * { margin: 0; padding: 0; box-sizing: border-box; }
 
         :root {
+            color-scheme: dark;
             --bg:        #0d1117;
             --surface:   #161b22;
             --surface2:  #1c2333;
@@ -242,6 +243,33 @@
         .field textarea { resize: vertical; min-height: 80px; }
         .field select option { background: var(--surface2); }
 
+        .hotel-info-card:focus-within { overflow: visible; }
+        .hotel-name-picker { position: relative; }
+        .hotel-name-suggestions {
+            position: absolute;
+            z-index: 6;
+            inset: calc(100% + 4px) 0 auto;
+            max-height: 14rem;
+            overflow-y: auto;
+            list-style: none;
+            border: 1px solid var(--border);
+            border-radius: 7px;
+            background: var(--surface);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, .3);
+        }
+        .hotel-name-suggestions li { padding: 8px 12px; cursor: pointer; overflow-wrap: anywhere; }
+        .hotel-name-suggestions li:hover,
+        .hotel-name-suggestions [aria-selected="true"] { background: var(--surface2); color: var(--accent); }
+        .hotel-name-suggestion-details {
+            display: block;
+            margin-top: 3px;
+            color: var(--muted);
+            font-size: .75em;
+        }
+        .hotel-name-load-status { color: var(--muted); font-size: .8em; }
+        .hotel-name-load-status:empty { display: none; }
+        .hotel-name-load-status.is-error { color: #ff7b72; }
+
         .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
         .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
 
@@ -263,9 +291,76 @@
 
         /* column layouts per type */
         .drow-season   { grid-template-columns: 1.6fr 1fr 1fr 1fr auto; }
-        .drow-ageband  { grid-template-columns: 1.1fr .55fr .55fr 1fr .6fr .6fr 1fr 1fr auto; }
+        .drow.drow-ageband {
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 12px;
+        }
+        .age-band-main, .age-band-details { display: grid; gap: 10px; align-items: end; }
+        .age-band-main {
+            grid-template-columns: minmax(95px, 1fr) 64px 64px minmax(128px, 1.2fr) minmax(148px, 1.35fr);
+            padding-right: 38px;
+        }
+        .age-band-details { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
+        .age-band-remove { position: absolute; top: 12px; right: 12px; }
+        .age-band-details .ab-notes-field { min-width: 0; }
+        @media (max-width: 720px) {
+            .age-band-main { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-right: 0; }
+            .age-band-type { grid-column: 1 / -1; padding-right: 38px; }
+            .age-band-meals, .age-band-charge { grid-column: 1 / -1; }
+        }
         .drow-ageband .child-only { display:none; }
         .drow-ageband.is-meal-child .child-only { display:flex; }
+        .own-room-settings {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: flex-end;
+            gap: 8px 12px;
+        }
+        .own-room-settings .add-btn { margin: 0; }
+        .own-room-rate-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; min-width: 0; max-width: 100%; }
+        .own-room-rate-controls .drow-field { flex: 1 1 128px; }
+        .own-room-export-hint { flex-basis: 100%; color: var(--muted); font-size: .76em; }
+        .own-room-settings .add-btn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+        .own-room-settings[hidden], .own-room-settings [hidden] { display: none; }
+        .guide-accommodation {
+            margin-top: 16px;
+            padding-top: 14px;
+            border-top: 1px solid var(--border);
+        }
+        .guide-accommodation .add-btn { margin: 0; }
+        .guide-accommodation .add-btn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+        .guide-fields {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+            gap: 12px;
+            margin-top: 12px;
+        }
+        .guide-fields .field { margin-bottom: 0; }
+        .guide-fields[hidden], .guide-fields [hidden] { display: none; }
+        .guide-season-field { grid-column: 1 / -1; }
+        .rate-checklist {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px 10px;
+        }
+        .rate-checklist label {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            min-width: 0;
+            padding: 6px 9px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: var(--bg);
+            color: var(--text);
+            font-size: .82em;
+            cursor: pointer;
+        }
+        .rate-checklist label:has(input:checked) { border-color: var(--accent); }
+        .rate-checklist input[type="checkbox"] { width: 1rem; height: 1rem; accent-color: var(--accent); flex-shrink: 0; }
+        .rate-checklist label span { overflow-wrap: anywhere; }
         .drow-room     { grid-template-columns: 2fr 1fr 1.2fr auto auto; }
         .drow-supp     { grid-template-columns: 1.8fr 1fr 1fr auto; }
 
@@ -292,8 +387,9 @@
             outline: none;
             border-color: var(--accent);
         }
-        .drow input[type="date"]::-webkit-calendar-picker-indicator {
-            filter: invert(1) opacity(.5);
+        input[type="date"] { color-scheme: dark; }
+        input[type="date"]::-webkit-calendar-picker-indicator {
+            opacity: 1;
             cursor: pointer;
         }
 
@@ -455,6 +551,17 @@
         .status.show { display: flex; }
         .status-ok    { background: rgba(63,185,80,.12);  border: 1px solid rgba(63,185,80,.3);  color: #7ee787; }
         .status-err   { background: rgba(248,81,73,.12);  border: 1px solid rgba(248,81,73,.3);  color: #ff7b72; }
+        .form-field-warning {
+            margin: 4px 0;
+            padding: 8px 10px;
+            border: 1px solid rgba(248,81,73,.35);
+            border-radius: 7px;
+            background: rgba(248,81,73,.1);
+            color: #ff7b72;
+            font-size: .82em;
+            line-height: 1.35;
+        }
+        #manualFormWrap [aria-invalid="true"] { border-color: var(--rose); }
         .status-info  { background: rgba(88,166,255,.1);  border: 1px solid rgba(88,166,255,.25);color: #79c0ff; }
 
         .result-block {
@@ -653,6 +760,15 @@
             gap: 10px;
             align-items: end;
         }
+        .supp-row.is-dated .supp-row-top { grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) 30px; }
+        .supp-row.is-dated { position: relative; }
+        .supp-row.is-dated .sp-room-placeholder { display: none; }
+        .supp-row.is-dated .supp-delete { justify-self: end; }
+        @media (max-width: 480px) {
+            .supp-row.is-dated .supp-row-top { grid-template-columns: minmax(0, 1fr); }
+            .supp-row.is-dated .supp-name-col { padding-right: 36px; }
+            .supp-row.is-dated .supp-delete { position: absolute; top: 12px; right: 12px; }
+        }
         .supp-name-col { min-width: 0; }
 
         .supp-field {
@@ -698,6 +814,16 @@
             border-top: 1px solid var(--border);
             padding-top: 12px;
         }
+        .supp-row [hidden] { display: none; }
+        .supp-date-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 10px;
+        }
+        .supp-date-amounts { margin-top: 12px; }
+        .supp-date-hint { margin-top: 8px; }
+        .sp-date-room-list { grid-column: 1 / -1; }
+        .supplement-actions { display: flex; flex-wrap: wrap; gap: 0 8px; }
         .sa-header {
             display: flex;
             align-items: center;
@@ -859,23 +985,17 @@
         .rt-adjust-btn:hover, .rt-row-adjust-btn:hover { background:rgba(210,153,34,.3); }
 
         .price-adjust-popover {
-            position:fixed; top:0; left:0;
-            transform:translateX(-50%);
+            position:fixed;
+            inset:auto;
+            margin:0;
             background:var(--surface);
             border:1px solid var(--border);
             border-radius:10px;
             padding:14px 16px;
-            z-index:200;
-            min-width:260px;
-            max-width:360px;
+            width:min(360px, calc(100vw - 16px));
+            max-height:calc(100vh - 16px);
+            overflow:auto;
             box-shadow:0 8px 32px rgba(0,0,0,.5);
-        }
-        .price-adjust-popover::before {
-            content:'';
-            position:absolute; bottom:-6px; left:50%; transform:translateX(-50%);
-            border:6px solid transparent;
-            border-top-color:var(--border);
-            border-bottom:none;
         }
         .pap-title {
             font-size:.72em; font-weight:700; letter-spacing:.06em;
@@ -972,6 +1092,21 @@
             border:1px solid rgba(48,54,61,.65);
             border-radius:7px;
         }
+        .pap-history {
+            margin-top:12px;
+            padding-top:10px;
+            border-top:1px solid var(--border);
+            color:var(--muted);
+            font-size:.76em;
+            line-height:1.5;
+            text-align:left;
+            overflow-wrap:anywhere;
+        }
+        .pap-history strong { color:var(--text); }
+        .pap-history summary { margin-top:5px; cursor:pointer; color:var(--accent); }
+        .pap-history ol { list-style:none; margin-top:6px; }
+        .pap-history li + li { margin-top:6px; }
+        .pap-history time, .pap-history-prices { display:block; }
         /* ── Year shift button ──────────────────────────────── */
         .date-shift-btn {
             padding:5px 10px; border-radius:7px;
@@ -1043,7 +1178,7 @@
         }
         .review-overlay.show { display: flex; }
         .review-dialog {
-            width: min(560px,100%); max-height: min(680px,90vh); overflow: auto;
+            width: min(640px,100%); max-height: min(760px,90vh); overflow: auto;
             background: var(--surface); border: 1px solid rgba(88,166,255,.35); border-radius: 16px;
             padding: 24px; box-shadow: 0 24px 80px rgba(0,0,0,.62);
         }
@@ -1053,7 +1188,37 @@
         .review-item { padding: 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg); }
         .review-item span { display: block; color: var(--muted); font-size: .68em; text-transform: uppercase; letter-spacing: .06em; }
         .review-item strong { display: block; margin-top: 3px; }
-        .review-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 20px; }
+        .review-price-preview { margin-top: 18px; }
+        .review-price-preview h3 { margin-bottom: 9px; font-size: 1em; }
+        .review-price-selectors { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 9px; }
+        .review-price-selectors .field { margin-bottom: 0; min-width: 0; }
+        .review-price-selectors input, .review-price-selectors select { min-width: 0; }
+        .review-guests { margin-top: 12px; padding: 8px 10px 10px; border: 1px solid var(--border); border-radius: 9px; min-width: 0; }
+        .review-guests legend { padding: 0 5px; color: var(--muted); font-size: .8em; }
+        .review-guest-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(102px,1fr)); gap: 9px; }
+        .review-guest-fields .field { margin: 0; }
+        .review-price-status, .review-import-note { margin: 8px 0; color: var(--muted); font-size: .8em; }
+        .review-stay-total:not([hidden]) {
+            display: flex; justify-content: space-between; align-items: center; gap: 8px;
+            margin-top: 10px; padding: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 9px;
+        }
+        .review-rate-details { margin-top: 12px; font-size: .85em; }
+        .review-rate-details summary { cursor: pointer; color: var(--muted); }
+        .review-table-wrap { overflow-x: auto; }
+        .review-price-table { width: 100%; border-collapse: collapse; font-size: .8em; }
+        .review-price-table th, .review-price-table td { padding: 7px 4px; text-align: right; border-bottom: 1px solid var(--border); }
+        .review-price-table thead th, .review-price-table td[colspan] { color: var(--muted); }
+        .review-price-table th:first-child { text-align: left; font-weight: 600; }
+        .review-price-table tbody th small { display: block; color: var(--muted); }
+        .review-price-table td:last-child { font-weight: 700; }
+        .review-price-table td:not(:first-child) { white-space: nowrap; }
+        @media (max-width: 480px) {
+            .review-dialog { padding: 16px; }
+            .review-price-selectors { grid-template-columns: 1fr 1fr; }
+            .review-price-selectors .field:first-child { grid-column: 1 / -1; }
+            .review-price-table { font-size: .72em; }
+        }
+        .review-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 9px; margin-top: 20px; }
         .workspace-actions { display:flex; align-items:center; gap:7px; }
         .mini-action { padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--surface2); color:var(--text); font:600 .72em Outfit,sans-serif; cursor:pointer; }
         .mini-action:hover { border-color:var(--accent); color:var(--accent); }
@@ -1195,12 +1360,11 @@
             .sa-header { align-items: flex-start; flex-direction: column; gap: 4px; }
             .sa-hint { text-align: left; }
             .year-shift-popover { right: auto; left: 0; min-width: 0; width: min(280px, calc(100vw - 52px)); }
-            .price-adjust-popover { min-width: 0; width: min(300px, calc(100vw - 32px)); }
             .rate-table-wrap { -webkit-overflow-scrolling: touch; }
             .rate-table { font-size: .82em; min-width: 620px; }
             .workspace-bar { top: 4px; padding: 10px 11px; }
-            .workspace-bar { flex-direction: column; align-items: stretch; gap: 10px; }
-            .workspace-summary strong { white-space: normal; }
+            .workspace-bar { gap: 8px; }
+            .workspace-bar .workspace-actions { flex-direction: row; align-items: center; flex-shrink: 0; }
             .workspace-progress {
                 gap: 6px;
                 padding-bottom: 6px;
@@ -1216,11 +1380,7 @@
             .review-actions .btn { width: 100%; justify-content: center; }
             .wizard-navigation .btn { padding:9px 11px; font-size:.8em; }
             .tools-menu-panel {
-                position: fixed;
-                left: 12px;
-                right: 12px;
-                top: 112px;
-                width: auto;
+                width: min(170px, 52vw);
             }
             .wizard-final-actions {
                 padding: 10px;
@@ -1432,7 +1592,7 @@
         </div>
 
         <!-- ── Hotel Info ───────────────────────────────────── -->
-        <div class="card">
+        <div class="card hotel-info-card">
             <div class="card-header">
                 <div class="card-icon ci-purple">🏨</div>
                 <div class="card-header-text">
@@ -1443,8 +1603,15 @@
             <div class="card-body">
                 <div class="grid-3">
                     <div class="field">
-                        <label>Hotel Name *</label>
-                        <input type="text" id="m_name" placeholder="e.g. Blue Lagoon Resort">
+                        <label for="m_name">Hotel Name *</label>
+                        <div class="hotel-name-picker">
+                            <input type="text" id="m_name" placeholder="e.g. Blue Lagoon Resort" autocomplete="off"
+                                   role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="hotelNameSuggestions"
+                                   aria-describedby="hotelNameLoadStatus">
+                            <ul id="hotelNameSuggestions" class="hotel-name-suggestions" role="listbox"
+                                aria-label="Matching hotel names from the Contracts Library" hidden></ul>
+                        </div>
+                        <p id="hotelNameLoadStatus" class="hotel-name-load-status" role="status"></p>
                     </div>
                     <div class="field">
                         <label>Location Name</label>
@@ -1498,7 +1665,7 @@
                 <div class="card-icon ci-amber">💰</div>
                 <div class="card-header-text">
                     <h3>Season × Room Rate Table</h3>
-                    <p>Seasons down · Room types across · Enter total room cost per cell · Single supplement = cost ÷ capacity (adults &amp; children only)</p>
+                    <p>Enter each room’s rate for each season. Use the cost basis selected in Room Capacities.</p>
                 </div>
             </div>
             <div class="card-body">
@@ -1559,6 +1726,48 @@
             </div>
             <div class="card-body">
                 <div id="roomList"></div>
+                <div class="guide-accommodation">
+                    <button type="button" class="add-btn" id="guideAccommodationToggle"
+                            aria-expanded="false" aria-controls="guideAccommodationFields">Guide / Driver Accommodation</button>
+                    <div class="guide-fields" id="guideAccommodationFields" hidden>
+                        <div class="field">
+                            <label for="guideAccommodationAmount">Price in USD</label>
+                            <input type="number" id="guideAccommodationAmount" min="0" step="0.01" placeholder="0.00">
+                        </div>
+                        <div class="field">
+                            <label for="guideAccommodationBasis">Charge basis</label>
+                            <select id="guideAccommodationBasis">
+                                <option value="person">Per person per night</option>
+                                <option value="group">Per group per night</option>
+                            </select>
+                        </div>
+                        <div class="field" id="guideAccommodationGroupsField" hidden>
+                            <label for="guideAccommodationGroups">Groups per night</label>
+                            <input type="number" id="guideAccommodationGroups" value="1" min="1" step="1">
+                        </div>
+                        <div class="field">
+                            <label for="guideAccommodationCoverage">Date coverage</label>
+                            <select id="guideAccommodationCoverage">
+                                <option value="all">All seasons</option>
+                                <option value="selected">Selected seasons</option>
+                                <option value="exact">Exact date range</option>
+                            </select>
+                        </div>
+                        <div class="field guide-season-field" id="guideAccommodationSeasonsField" hidden>
+                            <label id="guideAccommodationSeasonLabel">Select seasons</label>
+                            <div id="guideAccommodationSeasons" class="rate-checklist" role="group"
+                                 aria-labelledby="guideAccommodationSeasonLabel"></div>
+                        </div>
+                        <div class="field" id="guideAccommodationStartField" hidden>
+                            <label for="guideAccommodationStart">First night</label>
+                            <input type="date" id="guideAccommodationStart">
+                        </div>
+                        <div class="field" id="guideAccommodationEndField" hidden>
+                            <label for="guideAccommodationEnd">Last night</label>
+                            <input type="date" id="guideAccommodationEnd">
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -1620,7 +1829,10 @@
                 </div>
                 <div class="section-sep"><span>Extra Supplements</span></div>
                 <div class="dynamic-list" id="extraSuppList"></div>
-                <button class="add-btn" id="addSuppBtn">＋ Add Extra Supplement</button>
+                <div class="supplement-actions">
+                    <button type="button" class="add-btn" id="addDateSuppBtn">＋ Festival Suppliments</button>
+                    <button type="button" class="add-btn" id="addSuppBtn">＋ Add Extra Supplement</button>
+                </div>
             </div>
         </div>
 
@@ -1674,9 +1886,42 @@
 
 <div class="review-overlay" id="reviewOverlay" role="dialog" aria-modal="true" aria-labelledby="reviewTitle">
     <div class="review-dialog">
-        <h2 id="reviewTitle">Review contract</h2>
+        <h2 id="reviewTitle" tabindex="-1">Review contract</h2>
         <p>Confirm the main details before generating the CSV.</p>
         <div class="review-grid" id="reviewGrid"></div>
+        <section class="review-price-preview" aria-labelledby="reviewPriceTitle">
+            <h3 id="reviewPriceTitle">Stay quote preview</h3>
+            <p class="review-price-status">Uses standard age-band rates. Check-out day is excluded.</p>
+            <p class="review-import-note" id="reviewImportNote" hidden></p>
+            <div class="review-price-selectors">
+                <div class="field"><label for="previewRoom">Room</label><select id="previewRoom"></select></div>
+                <div class="field"><label for="previewCheckIn">Check-in</label><input type="date" id="previewCheckIn"></div>
+                <div class="field"><label for="previewCheckOut">Check-out</label><input type="date" id="previewCheckOut"></div>
+            </div>
+            <fieldset class="review-guests">
+                <legend>Guests in this room</legend>
+                <div class="review-guest-fields" id="previewGuests"></div>
+            </fieldset>
+            <p class="review-price-status" id="reviewPriceStatus" role="status"></p>
+            <div class="review-table-wrap">
+                <table class="review-price-table" id="reviewPriceTable" aria-label="Nightly rates for selected guests" hidden>
+                    <thead><tr><th scope="col">Night(s)</th><th scope="col">Base</th><th scope="col">Festival</th><th scope="col">Per night</th></tr></thead>
+                    <tbody id="reviewPriceRows"></tbody>
+                </table>
+            </div>
+            <p class="review-stay-total" id="reviewStayTotal" hidden>
+                <span>Room + festival subtotal</span><output id="reviewStayAmount"></output>
+            </p>
+            <details class="review-rate-details" id="reviewRateDetails" hidden>
+                <summary>Per-guest rates by age band</summary>
+                <div class="review-table-wrap">
+                    <table class="review-price-table" aria-label="Nightly rates per guest">
+                        <thead><tr><th scope="col">Night(s) and age band</th><th scope="col">Base</th><th scope="col">Festival</th><th scope="col">Per night</th><th scope="col">Single supp.</th></tr></thead>
+                        <tbody id="reviewGuestRates"></tbody>
+                    </table>
+                </div>
+            </details>
+        </section>
         <div class="status" id="reviewStatus"></div>
         <div class="review-actions">
             <button class="btn btn-ghost" id="reviewBackBtn">Back to form</button>
@@ -1714,6 +1959,170 @@ document.querySelectorAll('.mode-tab').forEach(btn => {
         document.getElementById(btn.dataset.target).classList.add('active');
     });
 });
+
+function enableHotelNameSuggestions() {
+    const input = document.getElementById('m_name');
+    const list = document.getElementById('hotelNameSuggestions');
+    const status = document.getElementById('hotelNameLoadStatus');
+    const normalise = name => name.trim().replace(/\s+/g, ' ').toLowerCase();
+    const dateFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+    let savedContracts = [];
+    let loading = false;
+    let namesLoaded = false;
+    let activeIndex = -1;
+    let pendingContract = null;
+
+    function showLoadStatus(message, isError = false) {
+        status.textContent = message;
+        status.classList.toggle('is-error', isError);
+    }
+
+    function highlight(index) {
+        list.children[activeIndex]?.setAttribute('aria-selected', 'false');
+        activeIndex = index;
+        const option = list.children[index];
+        if (option) {
+            option.setAttribute('aria-selected', 'true');
+            input.setAttribute('aria-activedescendant', option.id);
+            option.scrollIntoView({ block: 'nearest' });
+        } else {
+            input.removeAttribute('aria-activedescendant');
+        }
+    }
+
+    function hide() {
+        highlight(-1);
+        list.hidden = true;
+        input.setAttribute('aria-expanded', 'false');
+    }
+
+    function showMatches() {
+        hide();
+        const query = normalise(input.value);
+        if (!query || pendingContract || document.activeElement !== input) return;
+        const matches = savedContracts.filter(contract => contract.searchName.includes(query));
+        matches.sort((a, b) => Number(b.searchName.startsWith(query)) - Number(a.searchName.startsWith(query))
+            || a.searchName.localeCompare(b.searchName)
+            || b.updatedAt - a.updatedAt || b.output_dir.localeCompare(a.output_dir));
+        list.replaceChildren(...matches.slice(0, 10).map((contract, index) => {
+            const option = document.createElement('li');
+            option.id = 'hotelNameOption_' + index;
+            option.setAttribute('role', 'option');
+            option.setAttribute('aria-selected', 'false');
+            option.dataset.contractDir = contract.output_dir;
+            option.dataset.hotelName = contract.hotel_name;
+            option.textContent = contract.hotel_name;
+            const details = document.createElement('span');
+            details.className = 'hotel-name-suggestion-details';
+            details.textContent = [
+                contract.contract_year, contract.base_plan,
+                contract.updatedAt ? dateFormat.format(contract.updatedAt) : '',
+                contract.has_entry_data ? '' : 'CSV only',
+            ].filter(Boolean).join(' · ');
+            option.appendChild(details);
+            return option;
+        }));
+        list.hidden = !list.children.length;
+        input.setAttribute('aria-expanded', String(!list.hidden));
+    }
+
+    async function choose(option) {
+        pendingContract?.abort();
+        const request = new AbortController();
+        pendingContract = request;
+        hide();
+        showLoadStatus('Loading ' + option.dataset.hotelName + '…');
+        try {
+            const data = await fetchLibraryContract(option.dataset.contractDir, {
+                signal: request.signal,
+                fromCsv: true,
+            });
+            if (request.signal.aborted) return;
+            reloadContractData(data, { scroll: false });
+            showLoadStatus(data._from_library_csv
+                ? 'Loaded an editable copy from the saved CSV. Review the rates before saving.'
+                : 'Saved contract loaded and ready to edit.');
+        } catch (error) {
+            if (!request.signal.aborted) showLoadStatus('Could not load contract. ' + error.message, true);
+        } finally {
+            if (pendingContract === request) pendingContract = null;
+        }
+    }
+
+    async function loadNames() {
+        if (loading) return;
+        loading = true;
+        try {
+            const response = await fetch('/api/contracts', { cache: 'no-store' });
+            if (!response.ok) return;
+            const contracts = await response.json();
+            savedContracts = contracts
+                .filter(contract => typeof contract.hotel_name === 'string' && contract.hotel_name.trim()
+                    && typeof contract.output_dir === 'string' && (contract.has_entry_data || contract.csv_file))
+                .map(contract => ({
+                    ...contract,
+                    hotel_name: contract.hotel_name.trim(),
+                    searchName: normalise(contract.hotel_name),
+                    updatedAt: Date.parse(contract.created_at) || 0,
+                }));
+            namesLoaded = true;
+            showMatches();
+        } catch {
+            // Leave manual entry available if the library is unreachable.
+        } finally {
+            loading = false;
+        }
+    }
+    input.addEventListener('focus', loadNames);
+    input.addEventListener('input', () => {
+        pendingContract?.abort();
+        pendingContract = null;
+        showLoadStatus('');
+        showMatches();
+        if (!namesLoaded && input.value.trim()) loadNames();
+    });
+    document.getElementById('manualFormWrap').addEventListener('input', event => {
+        if (event.target === input || !pendingContract) return;
+        pendingContract.abort();
+        pendingContract = null;
+        showLoadStatus('');
+    });
+    input.addEventListener('blur', hide);
+    input.addEventListener('keydown', event => {
+        if (event.isComposing) return;
+        const { key } = event;
+        if (['ArrowDown', 'ArrowUp'].includes(key)) {
+            if (list.hidden) showMatches();
+            if (list.hidden) return;
+            const count = list.children.length;
+            const next = key === 'ArrowDown' ? (activeIndex + 1) % count
+                : (activeIndex <= 0 ? count - 1 : activeIndex - 1);
+            highlight(next);
+            event.preventDefault();
+        } else if (key === 'Escape' && !list.hidden) {
+            hide();
+            event.preventDefault();
+        } else if (key === 'Enter' && !list.hidden && activeIndex >= 0) {
+            choose(list.children[activeIndex]);
+            event.preventDefault();
+        }
+    });
+    list.addEventListener('mousedown', event => event.preventDefault());
+    list.addEventListener('click', event => {
+        const option = event.target.closest('[role="option"]');
+        if (option) choose(option);
+    });
+}
+
+async function fetchLibraryContract(outputDir, { signal, fromCsv = false } = {}) {
+    const query = fromCsv ? '?from_csv=1' : '';
+    const response = await fetch(`/api/contracts/${encodeURIComponent(outputDir)}/entry_data${query}`, { signal });
+    const data = await response.json();
+    if (!response.ok || data.error) throw new Error(data.error || 'The saved contract is unavailable.');
+    return data;
+}
+
+enableHotelNameSuggestions();
 
 /* ══════════════════════════════════════════════════════
    PDF UPLOAD (original logic preserved)
@@ -1773,7 +2182,15 @@ function runProgress(fillId, labelId, wrapId) {
 function setStatus(id, type, msg) {
     const el = document.getElementById(id);
     el.className = `status status-${type} show`;
+    el.setAttribute('role', type === 'err' ? 'alert' : 'status');
     el.textContent = msg;
+    if (type === 'err') focusWarning(el);
+}
+
+function focusWarning(element) {
+    if (element.tabIndex < 0 && !element.hasAttribute('tabindex')) element.tabIndex = -1;
+    element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    element.focus({ preventScroll: true });
 }
 
 processBtn.addEventListener('click', () => {
@@ -1813,8 +2230,22 @@ function openLogs(dir) {
 ══════════════════════════════════════════════════════ */
 let _id = 0;
 function uid() { return 'r' + (++_id); }
-function removeRow(id) { const el = document.getElementById(id); if (el) el.remove(); }
+function removeRow(id) {
+    const row = document.getElementById(id);
+    if (!row) return;
+    const removedAgeBand = row.classList.contains('drow-ageband');
+    const removedSupplement = row.classList.contains('supp-row');
+    row.remove();
+    if (removedAgeBand) refreshSuppBandSelects();
+    if (removedAgeBand || removedSupplement) {
+        updateWorkspace();
+        saveDraftSoon();
+    }
+}
 let _col = 0, _row = 0;
+const roomPriceHistory = new Map();
+const seasonPriceHistory = new Map();
+let importedRateGaps = [];
 
 /* ══════════════════════════════════════════════════════
    RATE TABLE — add / remove columns (rooms)
@@ -1833,9 +2264,10 @@ function addRoomColumn(name = '', options = {}) {
              value="${name}" data-col="${colId}"
              oninput="onRoomNameChange('${colId}',this.value)">
       <button class="rt-dup-col" onclick="duplicateRoomColumn('${colId}')" title="Duplicate room column">＋</button>
-      <button class="rt-adjust-btn" onclick="toggleAdjustPopover(event,'${colId}')" title="Adjust all season prices">±</button>
+      <button class="rt-adjust-btn" onclick="toggleAdjustPopover(event,'${colId}')" title="Adjust all season prices"
+              aria-controls="pap_${colId}" aria-expanded="false">±</button>
       <button class="rt-del-col" onclick="removeRoomColumn('${colId}')" title="Remove column">×</button>
-      <div class="price-adjust-popover" id="pap_${colId}" style="display:none;"></div>
+      <div class="price-adjust-popover" id="pap_${colId}" popover="manual"></div>
     </div>`;
     headRow.insertBefore(th, addTh);
 
@@ -1916,6 +2348,7 @@ function copyRoomConfig(fromColId, toColId) {
 }
 
 function removeRoomColumn(colId) {
+    roomPriceHistory.delete(colId);
     document.querySelectorAll(`[data-col="${colId}"]`).forEach(el => {
         const cell = el.closest('th,td');
         if (cell) cell.remove();
@@ -1950,14 +2383,15 @@ function addSeasonTableRow(name = '', costs = {}) {
         <input class="rt-season-input" type="text" placeholder="e.g. High"
                value="${name}" oninput="refreshDateRangeDropdowns()">
         <button class="rt-dup-row" onclick="duplicateSeasonTableRow('${sid}')" title="Duplicate season row">＋</button>
-        <button class="rt-row-adjust-btn" onclick="toggleSeasonAdjustPopover(event,'${sid}')" title="Adjust all room prices in this season">±</button>
-        <div class="price-adjust-popover" id="pap_row_${sid}" style="display:none;"></div>
+        <button class="rt-row-adjust-btn" onclick="toggleSeasonAdjustPopover(event,'${sid}')" title="Adjust all room prices in this season"
+                aria-controls="pap_row_${sid}" aria-expanded="false">±</button>
+        <div class="price-adjust-popover" id="pap_row_${sid}" popover="manual"></div>
       </div>
     </td>`;
 
     document.querySelectorAll('#rateTableHead .rt-room-th').forEach(th => {
         const colId = th.dataset.col;
-        const val   = costs[colId] !== undefined ? costs[colId] : '';
+        const val   = costs[colId] ?? '';
         html += `<td class="rt-cost-cell" data-col="${colId}">
           <input class="rt-cost-input" type="number" min="0" step="0.01"
                  placeholder="0.00" data-row="${sid}" data-col="${colId}" value="${val}">
@@ -2007,6 +2441,7 @@ function duplicateSeasonTableRow(sourceSid) {
 function removeSeasonTableRow(sid) {
     const tr = document.querySelector(`#rateTableBody tr[data-row="${sid}"]`);
     if (tr) tr.remove();
+    seasonPriceHistory.delete(sid);
     // Remove date ranges pointing to this season
     document.querySelectorAll('#dateRangeList .drow-daterange').forEach(row => {
         if (row.querySelector('.dr-season-sel').value === sid) row.remove();
@@ -2042,10 +2477,14 @@ function getRoomColumns() {
     return out;
 }
 
+function rateCell(sid, colId) {
+    return document.querySelector(
+        `#rateTableBody tr[data-row="${CSS.escape(sid)}"] td[data-col="${CSS.escape(colId)}"] .rt-cost-input`);
+}
+
 function getTableCost(sid, colId) {
-    const inp = document.querySelector(
-        `#rateTableBody tr[data-row="${sid}"] td[data-col="${colId}"] .rt-cost-input`);
-    return inp ? (parseFloat(inp.value) || 0) : 0;
+    const cost = rateCell(sid, colId)?.valueAsNumber;
+    return Number.isFinite(cost) ? cost : null;
 }
 
 /* ══════════════════════════════════════════════════════
@@ -2340,7 +2779,7 @@ function recomputeDerivedPrices() {
             if (!dstInp) return;
 
             const raw = getRawCost(sid, colId);
-            dstInp.value = raw ? raw.toFixed(2) : '';
+            dstInp.value = Number.isFinite(raw) ? raw.toFixed(2) : '';
             dstInp.disabled = true;
             dstInp.classList.add('rt-cost-auto');
             dstInp.title = `Auto: ${rule.pct}% of ${getConfig(rule.source).name}`;
@@ -2357,7 +2796,89 @@ function refreshDateRangeDropdowns() {
         ).join('') || '<option value="">— add seasons first —</option>';
     });
     refreshSuppSeasonSelects();
+    refreshGuideSeasonOptions();
 }
+
+const guideAccommodation = {
+    toggle: document.getElementById('guideAccommodationToggle'),
+    fields: document.getElementById('guideAccommodationFields'),
+    amount: document.getElementById('guideAccommodationAmount'),
+    basis: document.getElementById('guideAccommodationBasis'),
+    groups: document.getElementById('guideAccommodationGroups'),
+    coverage: document.getElementById('guideAccommodationCoverage'),
+    seasons: document.getElementById('guideAccommodationSeasons'),
+    start: document.getElementById('guideAccommodationStart'),
+    end: document.getElementById('guideAccommodationEnd'),
+};
+
+function checkedRateOptions(container) {
+    return Array.from(container.querySelectorAll('input:checked'), input => input.value);
+}
+
+function renderRateChecklist(container, options, selected) {
+    container.replaceChildren(...options.map(({ value, label }) => {
+        const item = document.createElement('label');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.value = value;
+        checkbox.checked = selected.includes(value);
+        const text = document.createElement('span');
+        text.textContent = label;
+        item.append(checkbox, text);
+        return item;
+    }));
+}
+
+function refreshGuideSeasonOptions(selected = checkedRateOptions(guideAccommodation.seasons)) {
+    renderRateChecklist(guideAccommodation.seasons, getSeasonRows().map(season =>
+        ({ value: season.sid, label: season.name })), selected);
+}
+
+function updateGuideAccommodationFields() {
+    const { basis, groups, coverage, seasons, start, end } = guideAccommodation;
+    groups.parentElement.hidden = basis.value !== 'group';
+    seasons.parentElement.hidden = coverage.value !== 'selected';
+    start.parentElement.hidden = end.parentElement.hidden = coverage.value !== 'exact';
+}
+
+function loadGuideAccommodation(settings = null) {
+    const { toggle, fields, amount, basis, groups, coverage, start, end } = guideAccommodation;
+    fields.hidden = !settings;
+    toggle.setAttribute('aria-expanded', String(!fields.hidden));
+    amount.value = settings?.amount ?? '';
+    basis.value = settings?.basis || 'person';
+    groups.value = settings?.group_count ?? 1;
+    coverage.value = settings?.coverage || 'all';
+    refreshGuideSeasonOptions(settings?.season_ids || []);
+    start.value = dmyToISO(settings?.start);
+    end.value = dmyToISO(settings?.end);
+    updateGuideAccommodationFields();
+}
+
+function collectGuideAccommodation() {
+    const { fields, amount, basis, groups, coverage, seasons, start, end } = guideAccommodation;
+    if (fields.hidden) return null;
+    return {
+        amount: amount.value === '' ? '' : amount.valueAsNumber,
+        basis: basis.value,
+        group_count: basis.value === 'group' ? groups.valueAsNumber : 1,
+        coverage: coverage.value,
+        season_ids: checkedRateOptions(seasons),
+        start: start.value,
+        end: end.value,
+    };
+}
+
+guideAccommodation.toggle.addEventListener('click', () => {
+    const { toggle, fields, amount } = guideAccommodation;
+    fields.hidden = !fields.hidden;
+    toggle.setAttribute('aria-expanded', String(!fields.hidden));
+    if (!fields.hidden) amount.focus();
+    updateWorkspace();
+    saveDraftSoon();
+});
+guideAccommodation.basis.addEventListener('change', updateGuideAccommodationFields);
+guideAccommodation.coverage.addEventListener('change', updateGuideAccommodationFields);
 
 function addDateRange(d = {}) {
     const id  = uid();
@@ -2433,9 +2954,13 @@ function addBandRow(d = {}) {
     const hbfbMode  = d.hbfb_mode || 'apply_discount';  // 'apply_discount'|'same_as_adult'|'custom'
     const childHb   = d.child_hb || '';
     const childFb   = d.child_fb || '';
+    const ownRoomBasis = d.own_room_fixed != null ? 'usd' : 'pct';
+    const ownRoomAmount = d.own_room_fixed ?? d.own_room_pct;
+    const ownRoomEnabled = lbl === 'child' && ownRoomAmount != null;
 
     div.innerHTML = `
-      <div class="drow-field">
+      <div class="age-band-main">
+      <div class="drow-field age-band-type">
         <div class="drow-label">Band Type</div>
         <select class="ab-type" onchange="onBandTypeChange('${id}', this.value)">
           <option value="infant" ${lbl==='infant'?'selected':''}>👶 Infant</option>
@@ -2453,9 +2978,9 @@ function addBandRow(d = {}) {
         <input type="number" class="ab-max" min="0" max="99" placeholder="12"
                value="${d.max_age !== undefined ? d.max_age : ''}">
       </div>
-      <div class="drow-field">
-        <div class="drow-label">Discount</div>
-        <select class="ab-disc" onchange="toggleCustomDisc('${id}', this.value)">
+      <div class="drow-field age-band-charge">
+        <label class="drow-label ab-rate-label" for="ageRate_${id}">${lbl === 'child' ? 'Sharing with adult' : 'Rate'}</label>
+        <select id="ageRate_${id}" class="ab-disc" onchange="toggleCustomDisc('${id}', this.value)">
           <option value="0"      ${selVal==='0'     ?'selected':''}>Free (0%)</option>
           <option value="25"     ${selVal==='25'    ?'selected':''}>25% of adult</option>
           <option value="50"     ${selVal==='50'    ?'selected':''}>50% of adult</option>
@@ -2464,6 +2989,17 @@ function addBandRow(d = {}) {
           <option value="custom" ${selVal==='custom'?'selected':''}>Custom…</option>
         </select>
       </div>
+      <div class="drow-field child-only age-band-meals">
+        <div class="drow-label">HB/FB supplement</div>
+        <select class="ab-hbfb-mode" onchange="toggleChildHbFb('${id}', this.value)">
+          <option value="apply_discount" ${hbfbMode==='apply_discount'?'selected':''}>Apply rate %</option>
+          <option value="same_as_adult"  ${hbfbMode==='same_as_adult' ?'selected':''}>Same as adult</option>
+          <option value="custom"         ${hbfbMode==='custom'        ?'selected':''}>Custom amount</option>
+        </select>
+      </div>
+      </div>
+      <button type="button" class="del-btn age-band-remove" onclick="removeRow('${id}')" aria-label="Remove age band">×</button>
+      <div class="age-band-details">
       <div class="drow-field" id="customDiscWrap_${id}" style="display:${isCustom?'flex':'none'}">
         <div class="drow-label">Value</div>
         <input type="number" class="ab-disc-custom" min="0" step="0.01" placeholder="e.g. 60"
@@ -2476,14 +3012,6 @@ function addBandRow(d = {}) {
           <option value="usd" ${discType==='usd'?'selected':''}>$ fixed</option>
         </select>
       </div>
-      <div class="drow-field child-only">
-        <div class="drow-label">HB/FB Supp</div>
-        <select class="ab-hbfb-mode" onchange="toggleChildHbFb('${id}', this.value)">
-          <option value="apply_discount" ${hbfbMode==='apply_discount'?'selected':''}>Apply discount %</option>
-          <option value="same_as_adult"  ${hbfbMode==='same_as_adult' ?'selected':''}>Same as adult</option>
-          <option value="custom"         ${hbfbMode==='custom'        ?'selected':''}>Custom amount</option>
-        </select>
-      </div>
       <div class="drow-field child-only" id="childHbWrap_${id}" style="display:${hbfbMode==='custom'?'flex':'none'}">
         <div class="drow-label">Band HB $</div>
         <input type="number" class="ab-child-hb" min="0" step="0.01" placeholder="0.00"
@@ -2494,11 +3022,51 @@ function addBandRow(d = {}) {
         <input type="number" class="ab-child-fb" min="0" step="0.01" placeholder="0.00"
                value="${childFb}">
       </div>
-      <div class="drow-field">
-        <div class="drow-label">Notes (optional)</div>
-        <input type="text" class="ab-notes" placeholder="e.g. sharing room" value="${d.notes||''}">
+      <div class="drow-field ab-notes-field">
+        <label class="drow-label" for="ageNotes_${id}">Notes (optional)</label>
+        <input type="text" id="ageNotes_${id}" class="ab-notes">
       </div>
-      <button class="del-btn" onclick="removeRow('${id}')">×</button>`;
+      </div>
+      <div class="own-room-settings" ${lbl === 'child' ? '' : 'hidden'}>
+        <button type="button" class="add-btn ab-own-room-toggle" aria-expanded="${ownRoomEnabled}"
+                aria-controls="ownRoomRate_${id}">Child in Own Room</button>
+        <div class="own-room-rate-controls" id="ownRoomRate_${id}" ${ownRoomEnabled ? '' : 'hidden'}>
+          <div class="drow-field">
+            <label class="drow-label" for="ownRoomBasis_${id}">Own-room rate basis</label>
+            <select id="ownRoomBasis_${id}" class="ab-own-room-basis">
+              <option value="pct">% of adult room rate</option>
+              <option value="usd">Fixed USD per child per night</option>
+            </select>
+          </div>
+          <div class="drow-field">
+            <label class="drow-label" for="ownRoomAmount_${id}">Own-room rate amount</label>
+            <input type="number" id="ownRoomAmount_${id}" class="ab-own-room-amount" min="0" step="0.01">
+          </div>
+        </div>
+        <p class="own-room-export-hint" ${ownRoomEnabled ? '' : 'hidden'}>This rate appears as a pricing note on the existing room in the CSV.</p>
+      </div>`;
+    const ownRoomButton = div.querySelector('.ab-own-room-toggle');
+    const ownRoomRate = div.querySelector('#ownRoomRate_' + id);
+    const ownRoomInput = div.querySelector('.ab-own-room-amount');
+    const ownRoomBasisInput = div.querySelector('.ab-own-room-basis');
+    const ownRoomHint = div.querySelector('.own-room-export-hint');
+    div.querySelector('.ab-notes').value = d.notes || '';
+    ownRoomBasisInput.value = ownRoomBasis;
+    if (ownRoomEnabled) ownRoomInput.value = ownRoomAmount;
+    const updateOwnRoomPlaceholder = () => {
+        ownRoomInput.placeholder = ownRoomBasisInput.value === 'usd' ? 'e.g. 150.00' : 'e.g. 75';
+    };
+    updateOwnRoomPlaceholder();
+    ownRoomBasisInput.addEventListener('change', updateOwnRoomPlaceholder);
+    ownRoomButton.addEventListener('click', () => {
+        const enabled = ownRoomRate.hidden;
+        ownRoomRate.hidden = !enabled;
+        ownRoomHint.hidden = !enabled;
+        ownRoomButton.setAttribute('aria-expanded', String(enabled));
+        if (enabled) ownRoomInput.focus();
+        updateWorkspace();
+        saveDraftSoon();
+    });
     document.getElementById('ageBandList').appendChild(div);
     refreshSuppBandSelects();
 }
@@ -2508,6 +3076,8 @@ function onBandTypeChange(rowId, val) {
     if (!row) return;
     if (['child', 'infant'].includes(val)) row.classList.add('is-meal-child');
     else                                   row.classList.remove('is-meal-child');
+    row.querySelector('.ab-rate-label').textContent = val === 'child' ? 'Sharing with adult' : 'Rate';
+    row.querySelector('.own-room-settings').hidden = val !== 'child';
 }
 
 function toggleCustomDisc(rowId, val) {
@@ -2527,72 +3097,133 @@ function toggleChildHbFb(rowId, val) {
 }
 
 /* ── Extra Supplements ───────────────────────────────── */
+const SEASON_OVERRIDE_OPTIONS = [
+    { value: 'cost', label: 'Room rate' },
+    { value: 'single_supp', label: 'Single supplement' },
+    { value: 'hb_supp', label: 'HB supplement' },
+    { value: 'fb_supp', label: 'FB supplement' },
+];
+
 function addSuppRow(d = {}) {
     const id  = uid();
     const div = document.createElement('div');
     div.className = 'supp-row';
     div.id = id;
 
-    const selectedRooms = Array.isArray(d.rooms) ? d.rooms : (d.room ? [d.room] : []);
+    const csvExact = Boolean(d.csv_exact);
+    div.dataset.csvExact = String(csvExact);
+    const selectedRooms = csvExact ? (d.room_ids || []) : (Array.isArray(d.rooms) ? d.rooms : (d.room ? [d.room] : []));
     const selectedBands = Array.isArray(d.bands) ? d.bands : (d.band ? [d.band] : []);
-    const roomOpts     = getRoomColumns().map(c =>
-        `<option value="${c.name}" ${selectedRooms.includes(c.name)?'selected':''}>${c.name||'(unnamed)'}</option>`
-    ).join('');
-    const overrideType = d.override_type || 'none';
-    const seasonAmtRows = buildSeasonAmountRows(d.season_amounts || []);
+    const previousOverride = SEASON_OVERRIDE_OPTIONS.find(option => option.value === d.override_type);
+    const overrideType = previousOverride || d.override_type === 'season_override'
+        ? 'season_override' : (d.override_type === 'date_add' ? 'date_add' : 'none');
+    const selectedOverrides = Array.isArray(d.override_types) ? d.override_types
+        : (previousOverride ? [previousOverride.value] : []);
+    const seasonAmtRows = buildSeasonAmountRows(d.season_amounts || [], csvExact);
 
     div.innerHTML = `
       <div class="supp-row-top">
         <div class="supp-field supp-name-col">
-          <div class="supp-label">Supplement Name</div>
-          <input type="text" class="supp-input sp-name"
-                 placeholder="e.g. Gala Dinner" value="${d.name||''}">
+          <label class="supp-label" for="suppName_${id}">Supplement Name</label>
+          <input type="text" id="suppName_${id}" class="supp-input sp-name" placeholder="e.g. Gala Dinner">
         </div>
         <div class="supp-field">
-          <div class="supp-label">Overrides</div>
-          <select class="supp-input sp-override-type" onchange="toggleSuppOverride('${id}',this.value)">
-            <option value="none"        ${overrideType==='none'       ?'selected':''}>Add-on (no override)</option>
-            <option value="cost"        ${overrideType==='cost'       ?'selected':''}>Cost (room rate)</option>
-            <option value="single_supp" ${overrideType==='single_supp'?'selected':''}>Single Supplement</option>
-            <option value="hb_supp"     ${overrideType==='hb_supp'    ?'selected':''}>HB Supplement</option>
-            <option value="fb_supp"     ${overrideType==='fb_supp'    ?'selected':''}>FB Supplement</option>
+          <label class="supp-label" for="suppType_${id}">Apply as</label>
+          <select id="suppType_${id}" class="supp-input sp-override-type" onchange="toggleSuppOverride('${id}',this.value)">
+            <option value="none">Add-on (no override)</option>
+            <option value="date_add">Add to rate on dates</option>
+            <option value="season_override">Override prices</option>
           </select>
         </div>
-        <div class="supp-field" id="suppRoomWrap_${id}"
-             style="display:${overrideType!=='none'?'flex':'none'};flex-direction:column;gap:5px;">
+        <div class="supp-field sp-legacy-room">
           <div class="supp-label">Rooms</div>
-          <select class="supp-input sp-room" multiple>
-            ${roomOpts}
-          </select>
-          <div class="supp-mini-hint">Leave empty for all rooms</div>
+          <select class="supp-input sp-room" multiple></select>
+          <div class="supp-mini-hint">${csvExact ? 'Select the room for this imported price' : 'Leave empty for all rooms'}</div>
         </div>
-        <div class="supp-field" id="suppRoomPlaceholder_${id}"
-             style="display:${overrideType==='none'?'block':'none'};"></div>
-        <div class="supp-field">
+        <div class="supp-field sp-room-placeholder"></div>
+        <div class="supp-field sp-legacy-band">
           <div class="supp-label">Age Bands</div>
           <select class="supp-input sp-band" multiple>
             ${buildBandOpts(selectedBands)}
           </select>
-          <div class="supp-mini-hint">Leave empty for all bands</div>
+          <div class="supp-mini-hint">${csvExact ? 'Select the age band for this imported price' : 'Leave empty for all bands'}</div>
         </div>
-        <button class="del-btn" onclick="removeRow('${id}')" title="Remove" style="align-self:end;">×</button>
+        <button type="button" class="del-btn supp-delete" onclick="removeRow('${id}')" aria-label="Remove supplement">×</button>
       </div>
-      <div class="supp-row-seasons">
+      <div class="supp-field sp-override-fields" hidden>
+        <span id="suppOverrideLabel_${id}" class="supp-label">Override fields</span>
+        <div class="rate-checklist sp-override-checklist" role="group" aria-labelledby="suppOverrideLabel_${id}"></div>
+        <div class="supp-mini-hint">Each season amount applies to every checked field.</div>
+      </div>
+      <div class="supp-row-seasons sp-season-fields">
         <div class="sa-header">
           <span class="sa-title">Amount per Season</span>
           <span class="sa-hint">Leave blank to skip · applies to selected room &amp; age band</span>
         </div>
         <div class="sa-grid">${seasonAmtRows}</div>
+      </div>
+      <div class="supp-row-seasons sp-date-fields" hidden>
+        <div class="supp-date-grid">
+          <label class="supp-field">
+            <span class="supp-label">First night</span>
+            <input type="date" class="supp-input sp-date-start">
+          </label>
+          <label class="supp-field">
+            <span class="supp-label">Last night (optional)</span>
+            <input type="date" class="supp-input sp-date-end">
+          </label>
+          <label class="supp-field">
+            <span class="supp-label">Rooms</span>
+            <select class="supp-input sp-date-room-scope">
+              <option value="all">All rooms</option>
+              <option value="selected">Selected rooms</option>
+            </select>
+          </label>
+          <div class="supp-field sp-date-room-list" hidden>
+            <span id="dateRoomLabel_${id}" class="supp-label">Select rooms</span>
+            <div class="sp-date-rooms rate-checklist" role="group" aria-labelledby="dateRoomLabel_${id}"></div>
+          </div>
+        </div>
+        <div class="supp-mini-hint supp-date-hint">Leave the last night blank for a one-night charge.</div>
+        <div class="supp-date-amounts">
+          <div class="sa-header">
+            <span class="sa-title">USD per guest per night</span>
+            <span class="sa-hint">Leave an age band blank to skip it</span>
+          </div>
+          <div class="supp-date-grid sp-date-amounts"></div>
+        </div>
       </div>`;
+    div.querySelector('.sp-name').value = d.name || '';
+    fillSupplementRooms(div.querySelector('.sp-room'), getRoomColumns(), csvExact, selectedRooms);
+    const applyAs = div.querySelector('.sp-override-type');
+    applyAs.value = overrideType;
+    renderRateChecklist(div.querySelector('.sp-override-checklist'), SEASON_OVERRIDE_OPTIONS, selectedOverrides);
+    div.querySelector('.sp-date-start').value = dmyToISO(d.start);
+    div.querySelector('.sp-date-end').value = dmyToISO(d.end);
+    const roomScope = div.querySelector('.sp-date-room-scope');
+    roomScope.value = d.room_scope === 'selected' ? 'selected' : 'all';
+    roomScope.addEventListener('change', () => {
+        div.querySelector('.sp-date-room-list').hidden = roomScope.value !== 'selected';
+    });
+    fillDatedSupplementRooms(div.querySelector('.sp-date-rooms'), d.room_ids || []);
+    fillDatedSupplementAmounts(div.querySelector('.sp-date-amounts'), d.band_amounts);
     document.getElementById('extraSuppList').appendChild(div);
+    toggleSuppOverride(id, applyAs.value);
 }
 
 function toggleSuppOverride(rowId, val) {
-    const room = document.getElementById('suppRoomWrap_' + rowId);
-    const ph   = document.getElementById('suppRoomPlaceholder_' + rowId);
-    const show = val !== 'none';
-    if (room) room.style.display = show ? 'flex' : 'none';
-    if (ph)   ph.style.display   = show ? 'none' : 'block';
+    const row = document.getElementById(rowId);
+    const dateBased = val === 'date_add';
+    const overridesPrices = val === 'season_override';
+    row.classList.toggle('is-dated', dateBased);
+    const dateFields = row.querySelector('.sp-date-fields');
+    row.querySelector('.sp-override-fields').hidden = !overridesPrices;
+    row.querySelector('.sp-legacy-room').hidden = !overridesPrices;
+    row.querySelector('.sp-room-placeholder').hidden = overridesPrices;
+    row.querySelector('.sp-legacy-band').hidden = dateBased;
+    row.querySelector('.sp-season-fields').hidden = dateBased;
+    dateFields.hidden = !dateBased;
+    row.querySelector('.sp-date-room-list').hidden = row.querySelector('.sp-date-room-scope').value !== 'selected';
 }
 
 function buildSuppSeasonOpts(selected = []) {
@@ -2614,12 +3245,24 @@ function selectedOptions(sel) {
 
 function refreshSuppRoomSelects() {
     const cols = getRoomColumns();
-    document.querySelectorAll('#extraSuppList .sp-room').forEach(sel => {
-        const cur = selectedOptions(sel);
-        sel.innerHTML = cols.map(c =>
-            `<option value="${c.name}" ${cur.includes(c.name)?'selected':''}>${c.name||'(unnamed)'}</option>`
-        ).join('');
-    });
+    document.querySelectorAll('#extraSuppList .sp-room').forEach(select =>
+        fillSupplementRooms(select, cols, select.closest('.supp-row').dataset.csvExact === 'true', selectedOptions(select)));
+    document.querySelectorAll('#extraSuppList .sp-date-rooms').forEach(container =>
+        fillDatedSupplementRooms(container, checkedRateOptions(container)));
+}
+
+function fillSupplementRooms(select, rooms, csvExact, selected) {
+    select.replaceChildren(...rooms.map(room => {
+        const key = csvExact ? room.colId : room.name;
+        const label = room.name || '(unnamed)';
+        const cap = csvExact && document.querySelector(`.room-cap-row[data-col="${room.colId}"] .rm-cap`)?.value;
+        return new Option(cap ? `${label} (capacity ${cap})` : label, key, false, selected.includes(key));
+    }));
+}
+
+function fillDatedSupplementRooms(container, selected) {
+    renderRateChecklist(container, getRoomColumns().map(room =>
+        ({ value: room.colId, label: room.name || '(unnamed)' })), selected);
 }
 
 /* Build age band options from actual band rows */
@@ -2630,7 +3273,7 @@ function getBandRows() {
         const minAge = row.querySelector('.ab-min').value || '0';
         const maxAge = row.querySelector('.ab-max').value || '99';
         const label  = type.charAt(0).toUpperCase() + type.slice(1) + ' (' + minAge + '-' + maxAge + ')';
-        out.push({ value: type + '_' + minAge + '_' + maxAge, label, type });
+        out.push({ id: row.id, value: type + '_' + parseInt(minAge, 10) + '_' + parseInt(maxAge, 10), label, type });
     });
     return out;
 }
@@ -2647,23 +3290,53 @@ function refreshSuppBandSelects() {
         const cur = selectedOptions(sel);
         sel.innerHTML = buildBandOpts(cur);
     });
+    document.querySelectorAll('#extraSuppList .sp-date-amounts').forEach(container =>
+        fillDatedSupplementAmounts(container));
+}
+
+function fillDatedSupplementAmounts(container, saved = {}) {
+    const current = new Map(Array.from(container.querySelectorAll('input'), input =>
+        [input.dataset.bandRow, input.value]));
+    const bands = getBandRows();
+    if (!bands.length) {
+        container.textContent = 'Add age bands before entering supplement amounts.';
+        return;
+    }
+    container.replaceChildren(...bands.map(band => {
+        const field = document.createElement('label');
+        field.className = 'supp-field';
+        const label = document.createElement('span');
+        label.className = 'supp-label';
+        label.textContent = band.label;
+        const input = document.createElement('input');
+        input.className = 'supp-input';
+        input.type = 'number';
+        input.min = '0';
+        input.step = '0.01';
+        input.placeholder = '0.00';
+        input.dataset.bandRow = band.id;
+        input.dataset.band = band.value;
+        input.value = current.get(band.id) ?? saved[band.value] ?? '';
+        field.append(label, input);
+        return field;
+    }));
 }
 
 /* Per-season amount grid — rebuild when seasons change */
-function buildSeasonAmountRows(existing = []) {
+function buildSeasonAmountRows(existing = [], csvExact = false) {
     // existing = [{season, amount, amount_type}, ...]
-    const seasons = getUniqueSeasonRows();
+    const seasons = csvExact ? getSeasonRows() : getUniqueSeasonRows();
     if (!seasons.length) return '<div class="sa-empty">Add seasons to the rate table first</div>';
     return seasons.map(s => {
-        const ex   = existing.find(e => e.season === s.name) || {};
+        const ex   = existing.find(e => csvExact ? e.season_id === s.sid : e.season === s.name) || {};
         const amt  = ex.amount  !== undefined ? ex.amount  : '';
         const unit = ex.amount_type || 'usd';
-        return `<div class="sa-row ${amt ? 'has-value' : ''}">
+        return `<div class="sa-row ${amt !== '' ? 'has-value' : ''}">
           <div class="sa-season-name">${s.name}</div>
           <div class="supp-amt-wrap">
-            <input type="number" class="supp-input sp-season-amt" min="0" step="0.01"
-                   placeholder="0.00" data-season="${s.name}" value="${amt}"
-                   oninput="this.closest('.sa-row').classList.toggle('has-value', parseFloat(this.value) > 0)">
+            <input type="number" class="supp-input sp-season-amt" ${csvExact ? '' : 'min="0"'} step="0.01"
+                   placeholder="0.00" data-season="${s.name}" data-season-id="${s.sid}" value="${amt}"
+                   oninput="this.closest('.sa-row').classList.toggle('has-value', this.value !== '')">
             <select class="unit-sel sp-season-unit" data-season="${s.name}">
               <option value="usd" ${unit==='usd'?'selected':''}>$</option>
               <option value="pct" ${unit==='pct'?'selected':''}>%</option>
@@ -2680,13 +3353,14 @@ function refreshSuppSeasonAmounts() {
         grid.querySelectorAll('.sa-row').forEach(r => {
             const inp  = r.querySelector('.sp-season-amt');
             const unit = r.querySelector('.sp-season-unit');
-            if (inp && inp.dataset.season) {
+            if (inp && inp.value !== '') {
                 existing.push({ season: inp.dataset.season,
-                    amount: parseFloat(inp.value)||0,
+                    season_id: inp.dataset.seasonId,
+                    amount: inp.valueAsNumber,
                     amount_type: unit?.value||'usd' });
             }
         });
-        grid.innerHTML = buildSeasonAmountRows(existing);
+        grid.innerHTML = buildSeasonAmountRows(existing, grid.closest('.supp-row').dataset.csvExact === 'true');
     });
 }
 
@@ -2704,6 +3378,12 @@ document.getElementById('addRoomColBtn')  .addEventListener('click', () => addRo
 document.getElementById('addDateRangeBtn').addEventListener('click', () => addDateRange());
 document.getElementById('addBandBtn')     .addEventListener('click', () => addBandRow());
 document.getElementById('addSuppBtn')     .addEventListener('click', () => addSuppRow());
+document.getElementById('addDateSuppBtn') .addEventListener('click', () => {
+    addSuppRow({ override_type: 'date_add' });
+    document.querySelector('#extraSuppList .supp-row:last-child .sp-name').focus();
+    updateWorkspace();
+    saveDraftSoon();
+});
 
 // Refresh band selects when any age band label/age changes
 document.getElementById('ageBandList').addEventListener('change', e => {
@@ -2794,11 +3474,15 @@ parsePdfBtn.addEventListener('click', async () => {
         if (data.fb_supplement)     document.getElementById('s_fb').value     = data.fb_supplement;
 
         // ── Rate table: build from PDF-extracted data ──────
+        loadGuideAccommodation();
         document.getElementById('rateTableBody').innerHTML = '';
         document.querySelectorAll('#rateTableHead .rt-room-th').forEach(th => th.remove());
         document.querySelectorAll('#rateTablePriceSourceRow .rt-ps-cell').forEach(th => th.remove());
         document.getElementById('roomList').innerHTML = '';
         _col = 0; _row = 0;
+        roomPriceHistory.clear();
+        seasonPriceHistory.clear();
+        importedRateGaps = [];
 
         const rawSeasons = data.seasons || [];
         const rawRooms   = data.rooms   || [];
@@ -2944,8 +3628,9 @@ importCsvBtn.addEventListener('click', async () => {
         reloadContractData(data);
         currentEditOutputDir = '';
         const summary = data.import_summary || {};
+        const preserved = summary.price_overrides ? ` Review ${summary.price_overrides} preserved price overrides in Extra Supplements.` : '';
         setStatus('csvImportStatus', 'ok',
-            `CSV imported: ${summary.rows || '?'} rows, ${summary.rooms || '?'} rooms, ${summary.date_ranges || '?'} date ranges. Review below, then Generate CSV.`);
+            `CSV imported: ${summary.rows || '?'} rows, ${summary.rooms || '?'} rooms, ${summary.date_ranges || '?'} date ranges.${preserved}`);
         document.getElementById('csvImportCard').style.borderColor = 'var(--accent2)';
     } catch (e) {
         setStatus('csvImportStatus', 'err', 'Network error: ' + e.message);
@@ -2998,10 +3683,9 @@ function collectForm() {
     if (!fb) { if (plan==='BB') fb=l+d; else if (plan==='RO') fb=b+l+d; else if (plan==='HB') fb=l; }
 
     // Season rows
-    const season_rows = [];
-    document.querySelectorAll('#rateTableBody tr[data-row]').forEach(tr => {
-        const name = tr.querySelector('.rt-season-input').value.trim();
-        if (name) season_rows.push({ sid: tr.dataset.row, name });
+    const season_rows = getSeasonRows().map(season => {
+        const adjustments = seasonPriceHistory.get(season.sid);
+        return adjustments ? { ...season, price_adjustments: adjustments } : season;
     });
 
     // Room columns
@@ -3020,6 +3704,7 @@ function collectForm() {
                 sgl_override_type: capRow ? (capRow.querySelector('.rm-sgl-unit').value || 'usd') : 'usd',
                 price_source:      psCell ? (psCell.querySelector('.rt-price-source').value || '') : '',
                 price_source_pct:  psCell ? (parseFloat(psCell.querySelector('.rt-price-pct').value) || 0) : 0,
+                price_adjustments: roomPriceHistory.get(th.dataset.col) || [],
             });
         }
     });
@@ -3062,16 +3747,24 @@ function collectForm() {
         const hbfbMode = row.querySelector('.ab-hbfb-mode')?.value || 'apply_discount';
         const childHb  = parseFloat(row.querySelector('.ab-child-hb')?.value) || 0;
         const childFb  = parseFloat(row.querySelector('.ab-child-fb')?.value) || 0;
+        const label = row.querySelector('.ab-type').value;
+        const ownRoomEnabled = label === 'child'
+            && row.querySelector('.ab-own-room-toggle').getAttribute('aria-expanded') === 'true';
+        const ownRoomInput = row.querySelector('.ab-own-room-amount');
+        const ownRoomBasis = row.querySelector('.ab-own-room-basis').value;
+        const ownRoomAmount = ownRoomInput.value === '' ? '' : ownRoomInput.valueAsNumber;
 
         age_bands.push({
-            label:         row.querySelector('.ab-type').value,
+            label,
             min_age:       parseInt(row.querySelector('.ab-min').value) || 0,
-            max_age:       parseInt(row.querySelector('.ab-max').value) || 99,
+            max_age:       parseInt(row.querySelector('.ab-max').value || '99', 10),
             discount,
             discount_type,
             hbfb_mode:     hbfbMode,
             child_hb:      childHb,
             child_fb:      childFb,
+            own_room_pct:  ownRoomEnabled && ownRoomBasis === 'pct' ? ownRoomAmount : null,
+            own_room_fixed: ownRoomEnabled && ownRoomBasis === 'usd' ? ownRoomAmount : null,
             notes:         row.querySelector('.ab-notes').value.trim(),
         });
     });
@@ -3079,15 +3772,32 @@ function collectForm() {
     // Extra supplements
     const extra = [];
     document.querySelectorAll('#extraSuppList .supp-row').forEach(row => {
+        const name = row.querySelector('.sp-name').value.trim();
+        const override_type = row.querySelector('.sp-override-type').value;
+        if (override_type === 'date_add') {
+            const band_amounts = Object.fromEntries(Array.from(row.querySelectorAll('.sp-date-amounts input'))
+                .filter(input => input.value !== '' || input.validity.badInput)
+                .map(input => [input.dataset.band, input.validity.badInput ? '' : input.valueAsNumber]));
+            extra.push({
+                name, override_type, band_amounts,
+                start: row.querySelector('.sp-date-start').value,
+                end: row.querySelector('.sp-date-end').value,
+                room_scope: row.querySelector('.sp-date-room-scope').value,
+                room_ids: checkedRateOptions(row.querySelector('.sp-date-rooms')),
+            });
+            return;
+        }
         // Collect per-season amounts (skip blank ones)
+        const csvExact = override_type === 'season_override' && row.dataset.csvExact === 'true';
         const season_amounts = [];
         row.querySelectorAll('.sa-row').forEach(sr => {
             const inp  = sr.querySelector('.sp-season-amt');
             const unit = sr.querySelector('.sp-season-unit');
-            const amt  = parseFloat(inp?.value);
-            if (!isNaN(amt) && amt > 0) {
+            const amt  = inp?.valueAsNumber;
+            if (Number.isFinite(amt) && (csvExact || amt > 0)) {
                 season_amounts.push({
                     season:      inp.dataset.season,
+                    ...(csvExact ? { season_id: inp.dataset.seasonId } : {}),
                     amount:      amt,
                     amount_type: unit?.value || 'usd',
                 });
@@ -3096,10 +3806,12 @@ function collectForm() {
         const rooms = selectedOptions(row.querySelector('.sp-room'));
         const bands = selectedOptions(row.querySelector('.sp-band'));
         extra.push({
-            name:          row.querySelector('.sp-name').value.trim(),
-            override_type: row.querySelector('.sp-override-type').value,
-            room:          rooms[0] || '',
-            rooms,
+            name, override_type,
+            ...(csvExact ? { csv_exact: true, room_ids: rooms } : {}),
+            override_types: override_type === 'season_override'
+                ? checkedRateOptions(row.querySelector('.sp-override-checklist')) : [],
+            room:          csvExact ? '' : (rooms[0] || ''),
+            rooms:         csvExact ? [] : rooms,
             band:          bands[0] || '',
             bands,
             season_amounts,
@@ -3117,28 +3829,209 @@ function collectForm() {
         ignore_proposal_margin: document.getElementById('m_ignore_margin').value || 'FALSE',
         notes:             document.getElementById('m_notes').value.trim(),
         season_rows, room_cols, cost_matrix, date_ranges, age_bands,
+        csv_rate_gaps: importedRateGaps,
         hb_supplement:     parseFloat(hb.toFixed(2)),
         fb_supplement:     parseFloat(fb.toFixed(2)),
         meal_costs:        { breakfast: b, lunch: l, dinner: d },
         extra_supplements: extra,
+        guide_accommodation: collectGuideAccommodation(),
     };
 }
 
+function importedEmptyRateCells(data) {
+    const coveredBands = new Set(data.age_bands.map(band => `${band.min_age}_${band.max_age}`));
+    if (!coveredBands.size) return new Set();
+    const cells = new Map();
+    for (const gap of data.csv_rate_gaps || []) {
+        const band = `${gap.min_age}_${gap.max_age}`;
+        if (!coveredBands.has(band)) continue;
+        const key = `${gap.sid}:${gap.col_id}`;
+        if (!cells.has(key)) cells.set(key, new Set());
+        cells.get(key).add(band);
+    }
+    return new Set([...cells].filter(([, bands]) => bands.size === coveredBands.size).map(([key]) => key));
+}
+
 function validateForm(data) {
-    if (!data.hotel_name)         return 'Hotel name is required.';
-    if (!data.season_rows.length) return 'Add at least one season row in the table.';
-    if (!data.room_cols.length)   return 'Add at least one room column in the table.';
-    if (!data.date_ranges.length) return 'Add at least one date range.';
-    for (const dr of data.date_ranges) {
-        // Dates arrive as DD/MM/YYYY after collectForm conversion — re-parse for comparison
-        const [ds, dm, dy] = dr.start.split('/');
-        const [es, em, ey] = dr.end.split('/');
-        const s = new Date(+dy, +dm-1, +ds);
-        const e = new Date(+ey, +em-1, +es);
-        if (!dr.start || !dr.end) return 'Each date range needs both a start and end date.';
-        if (s >= e) return 'Start date must be before end date in each date range.';
+    const issue = (message, step, target) => ({ message, step, target });
+    if (!data.hotel_name) return issue('Hotel name is required.', 'setup', '#m_name');
+    if (!data.season_rows.length) return issue('Add at least one season row in the table.', 'pricing', '#addSeasonRowBtn');
+    if (!data.room_cols.length) {
+        return issue('Add at least one room column in the table.', 'pricing',
+            document.querySelector('.rt-room-name-input') || '#addRoomColBtn');
+    }
+    const dateRows = document.querySelectorAll('#dateRangeList .drow-daterange');
+    if (!data.date_ranges.length) {
+        const missing = Array.from(dateRows[0]?.querySelectorAll('.dr-season-sel, .dr-start, .dr-end') || [])
+            .find(field => !field.value);
+        return missing
+            ? issue('Select a season and enter both dates for this range.', 'pricing', missing)
+            : issue('Add at least one date range.', 'pricing', '#addDateRangeBtn');
+    }
+    for (const row of dateRows) {
+        const season = row.querySelector('.dr-season-sel');
+        const start = row.querySelector('.dr-start');
+        const end = row.querySelector('.dr-end');
+        const missing = [season, start, end].find(field => !field.value);
+        if (missing && (start.value || end.value)) {
+            return issue('Select a season and enter both dates for this range.', 'pricing', missing);
+        }
+        if (start.value && end.value && start.value > end.value) {
+            return issue('End date must be on or after the start date.', 'pricing', end);
+        }
+    }
+    const completeRanges = Array.from(dateRows).filter(row => row.querySelector('.dr-season-sel').value
+        && row.querySelector('.dr-start').value && row.querySelector('.dr-end').value);
+    const orderedRanges = completeRanges.map(row => ({
+        row, start: row.querySelector('.dr-start').value, end: row.querySelector('.dr-end').value,
+    })).sort((a, b) => a.start.localeCompare(b.start));
+    for (let index = 1; index < orderedRanges.length; index++) {
+        const current = orderedRanges[index];
+        if (current.start <= orderedRanges[index - 1].end) {
+            return issue(`Date ranges overlap on ${isoToDMY(current.start)}. A night can belong to one season.`,
+                'pricing', current.row.querySelector('.dr-start'));
+        }
+    }
+    const importedEmpty = importedEmptyRateCells(data);
+    for (const sid of new Set(data.date_ranges.map(range => range.sid))) {
+        const season = data.season_rows.find(row => row.sid === sid);
+        for (const room of data.room_cols) {
+            const rate = data.cost_matrix[sid]?.[room.colId];
+            if (rate == null && importedEmpty.has(`${sid}:${room.colId}`)) continue;
+            if (!Number.isFinite(rate) || rate < 0) {
+                return issue(`Enter a valid rate for ${room.name} in ${season?.name || 'this season'}. Enter 0 for a complimentary rate.`,
+                    'pricing', rateCell(sid, room.colId));
+            }
+        }
+    }
+    if (!data.age_bands.length) return issue('Add at least one age band.', 'policies', '#addBandBtn');
+    const invalidBand = data.age_bands.findIndex(band => [band.own_room_pct, band.own_room_fixed]
+        .some(amount => amount != null && (!Number.isFinite(amount) || amount < 0)));
+    if (invalidBand !== -1) {
+        const row = document.querySelectorAll('#ageBandList .drow')[invalidBand];
+        return issue('Enter a valid Child in Own Room rate.', 'policies',
+            row?.querySelector('.ab-own-room-amount') || '#addBandBtn');
+    }
+    const suppRows = document.querySelectorAll('#extraSuppList .supp-row');
+    for (const [index, supplement] of data.extra_supplements.entries()) {
+        const row = suppRows[index];
+        const warnAt = (message, selector) => issue(message, 'policies',
+            row?.querySelector(selector) || row || '#addSuppBtn');
+        if (supplement.override_type === 'season_override' && !supplement.override_types.length) {
+            return warnAt(`Choose at least one override field for ${supplement.name || 'the extra supplement'}.`,
+                '.sp-override-checklist input');
+        }
+        if (supplement.override_type !== 'date_add') continue;
+        const label = supplement.name || 'Dated supplement';
+        if (!supplement.start) return warnAt(`Enter the first night for ${label}.`, '.sp-date-start');
+        if (supplement.end && supplement.start > supplement.end) {
+            return warnAt(`${label} ends before it starts.`, '.sp-date-end');
+        }
+        if (supplement.room_scope === 'selected' && !supplement.room_ids.length) {
+            return warnAt(`Select the rooms that ${label} applies to.`, '.sp-date-rooms input');
+        }
+        const badAmount = Object.entries(supplement.band_amounts)
+            .find(([, amount]) => !Number.isFinite(amount) || amount < 0);
+        if (badAmount) {
+            const amountField = Array.from(row?.querySelectorAll('.sp-date-amounts input') || [])
+                .find(input => input.dataset.band === badAmount[0]);
+            return issue(`Enter a valid amount for each age band in ${label}.`, 'policies', amountField || row);
+        }
+        if (!Object.values(supplement.band_amounts).some(amount => amount > 0)) {
+            return warnAt(`Enter a positive amount for at least one age band in ${label}.`, '.sp-date-amounts input');
+        }
+    }
+    const guide = data.guide_accommodation;
+    if (guide) {
+        if (!Number.isFinite(guide.amount) || guide.amount < 0) {
+            return issue('Enter a valid guide / driver accommodation price.', 'pricing', '#guideAccommodationAmount');
+        }
+        if (guide.basis === 'group' && (!Number.isSafeInteger(guide.group_count) || guide.group_count < 1)) {
+            return issue('Enter a whole number of groups of at least 1.', 'pricing', '#guideAccommodationGroups');
+        }
+        if (guide.coverage === 'selected' && !guide.season_ids.length) {
+            return issue('Select the seasons for guide / driver accommodation.', 'pricing',
+                document.querySelector('#guideAccommodationSeasons input') || '#guideAccommodationCoverage');
+        }
+        if (guide.coverage === 'selected' && guide.season_ids.some(sid => !data.date_ranges.some(range => range.sid === sid))) {
+            return issue('Add dates for every selected guide / driver accommodation season.', 'pricing', '#addDateRangeBtn');
+        }
+        if (guide.coverage === 'exact' && (!guide.start || !guide.end || guide.start > guide.end)) {
+            return issue('Enter the first and last nights for guide / driver accommodation.', 'pricing',
+                guide.start ? '#guideAccommodationEnd' : '#guideAccommodationStart');
+        }
     }
     return null;
+}
+
+let activeFormWarning = null;
+
+function clearFormWarning() {
+    if (!activeFormWarning) return;
+    const { field, message } = activeFormWarning;
+    field.removeAttribute('aria-invalid');
+    const descriptions = (field.getAttribute('aria-describedby') || '').split(/\s+/)
+        .filter(id => id && id !== message.id);
+    if (descriptions.length) field.setAttribute('aria-describedby', descriptions.join(' '));
+    else field.removeAttribute('aria-describedby');
+    message.remove();
+    activeFormWarning = null;
+}
+
+function clearEditedFormWarning(input) {
+    const field = activeFormWarning?.field;
+    if (!field) return;
+    const region = field.closest('.drow-daterange, .drow-ageband, .supp-row, .guide-accommodation');
+    if (input === field || region?.contains(input)) clearFormWarning();
+}
+
+function showFormWarning({ message, step, target }) {
+    clearFormWarning();
+    const field = typeof target === 'string' ? document.querySelector(target) : target;
+    if (!field) {
+        setStatus('manualStatus', 'err', message);
+        return;
+    }
+    document.getElementById('manualStatus').classList.remove('show');
+    showWizardStep(step, { scroll: false });
+    const card = field.closest('.card');
+    if (card) {
+        card.classList.remove('collapsed');
+        if (document.body.classList.contains('focus-mode')) card.classList.add('focus-visible');
+    }
+    const warning = document.createElement('p');
+    warning.id = 'activeFormWarning';
+    warning.className = 'form-field-warning';
+    warning.setAttribute('role', 'alert');
+    warning.textContent = message;
+    const table = field.closest('.rate-table-wrap');
+    const place = field.closest('.field, .drow-field, .supp-field');
+    if (place) place.appendChild(warning);
+    else if (table) table.before(warning);
+    else field.insertAdjacentElement('beforebegin', warning);
+    if (field.matches('input, select, textarea')) field.setAttribute('aria-invalid', 'true');
+    field.setAttribute('aria-describedby', [field.getAttribute('aria-describedby'), warning.id].filter(Boolean).join(' '));
+    activeFormWarning = { field, message: warning };
+    focusWarning(field);
+}
+
+function showServerFormWarning(result) {
+    const locations = {
+        hotel_name: { step: 'setup', target: '#m_name' },
+        season_rows: { step: 'pricing', target: '#addSeasonRowBtn' },
+        room_cols: { step: 'pricing', target: '.rt-room-name-input, #addRoomColBtn' },
+        date_ranges: { step: 'pricing', target: Array.from(document.querySelectorAll('#dateRangeList .drow-daterange'))
+            .filter(row => row.querySelector('.dr-season-sel').value && row.querySelector('.dr-start').value
+                && row.querySelector('.dr-end').value)[result.index]?.querySelector('.dr-start') || '#addDateRangeBtn' },
+        cost_matrix: { step: 'pricing', target: result.sid && result.col_id
+            ? rateCell(result.sid, result.col_id) || '#rateTable' : '#rateTable' },
+        age_bands: { step: 'policies', target: '#addBandBtn' },
+        child_occupancy: { step: 'policies', target: '.own-room-rate-controls:not([hidden]) .ab-own-room-amount, #addBandBtn' },
+        guide_accommodation: { step: 'pricing', target: '#guideAccommodationCoverage' },
+        extra_supplements: { step: 'policies', target: document.querySelectorAll('#extraSuppList .supp-row')[result.index]
+            ?.querySelector('.sp-name') || '#addSuppBtn' },
+    };
+    showFormWarning({ message: result.error || 'Could not save the contract.', ...locations[result.field] });
 }
 
 /* ══════════════════════════════════════════════════════
@@ -3150,26 +4043,30 @@ let draftTimer = null;
 function workspaceSnapshot() {
     const data = collectForm();
     const seasons = data.season_rows.length, rooms = data.room_cols.length, dates = data.date_ranges.length;
-    const prices = Object.values(data.cost_matrix).reduce((n,row) => n + Object.values(row).filter(v => Number(v)>0).length, 0);
+    const prices = Object.values(data.cost_matrix).reduce((n,row) => n + Object.values(row)
+        .filter(value => Number.isFinite(value) && value >= 0).length, 0);
     return {data, seasons, rooms, dates, prices};
 }
 function updateWorkspace() {
     const s = workspaceSnapshot();
+    const warning = validateForm(s.data);
     document.getElementById('workspaceHotel').textContent = s.data.hotel_name || 'New contract';
     document.getElementById('workspaceCounts').textContent = `${s.seasons} seasons · ${s.rooms} rooms · ${s.dates} date ranges`;
     const states = {setup:!!s.data.hotel_name,
         pricing:s.seasons>0&&s.rooms>0&&s.prices>0&&s.dates>0,
-        policies:s.data.age_bands.length>0, review:!validateForm(s.data)};
+        policies:s.data.age_bands.length>0, review:!warning};
     document.querySelectorAll('.progress-bubble').forEach(b => {
         b.classList.toggle('done', states[b.dataset.step]);
-        b.classList.toggle('error', b.dataset.step==='review' && !!validateForm(s.data) && !!s.data.hotel_name);
+        b.classList.toggle('error', b.dataset.step==='review' && !!warning && !!s.data.hotel_name);
     });
     refreshWorkspaceDetails(s);
 }
 
 function refreshWorkspaceDetails(s) {
+    const importedEmpty = importedEmptyRateCells(s.data);
     document.querySelectorAll('.rt-cost-input').forEach(input => {
-        const missing=!input.disabled && !(Number(input.value)>0);
+        const expected = input.value !== '' || !importedEmpty.has(`${input.dataset.row}:${input.dataset.col}`);
+        const missing = expected && (!Number.isFinite(input.valueAsNumber) || input.valueAsNumber < 0);
         input.closest('.rt-cost-cell')?.classList.toggle('rt-missing',missing);
     });
     const totalCells=s.seasons*s.rooms, missing=Math.max(0,totalCells-s.prices);
@@ -3202,13 +4099,156 @@ function saveDraftSoon() {
     clearTimeout(draftTimer);
     document.getElementById('draftState').textContent = 'Saving draft…';
     draftTimer = setTimeout(() => { try {
-        localStorage.setItem(FORM_DRAFT_KEY, JSON.stringify({savedAt:Date.now(),data:collectForm()}));
+        const data = collectForm();
+        if (currentEditOutputDir) data._output_dir = currentEditOutputDir;
+        localStorage.setItem(FORM_DRAFT_KEY, JSON.stringify({ savedAt: Date.now(), data }));
         document.getElementById('draftState').textContent = 'Draft saved';
     } catch(e) { document.getElementById('draftState').textContent = 'Draft unavailable'; } }, 650);
 }
+let reviewDraft = null;
+let previewRequest = null;
+
+function previewGuestKey(band) {
+    return `${band.label}:${band.min_age}:${band.max_age}`;
+}
+
+function previewGuestLabel(band) {
+    const name = band.label.charAt(0).toUpperCase() + band.label.slice(1);
+    return `${name} (${band.min_age}–${band.max_age})`;
+}
+
+function renderStayPreview(result, guests, guestCount) {
+    const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: result.currency });
+    const dateFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
+    const showDate = date => dateFormat.format(new Date(`${date}T00:00:00Z`));
+    const rows = document.getElementById('reviewPriceRows');
+    const guestRates = document.getElementById('reviewGuestRates');
+    const appendRow = (body, heading, caption) => {
+        const row = body.insertRow();
+        const title = document.createElement('th');
+        title.scope = 'row';
+        title.textContent = heading;
+        if (caption) {
+            const detail = document.createElement('small');
+            detail.textContent = caption;
+            title.append(detail);
+        }
+        row.append(title);
+        return row;
+    };
+    let total = 0;
+    let unavailable = 0;
+
+    for (const period of result.periods) {
+        const nights = `${period.nights} ${period.nights === 1 ? 'night' : 'nights'}`;
+        const dates = period.start === period.end ? showDate(period.start)
+            : `${showDate(period.start)} – ${showDate(period.end)}`;
+        const row = appendRow(rows, dates, period.nights > 1 ? nights : '');
+        const byBand = new Map(period.rates.map(rate => [previewGuestKey(rate), rate]));
+        const missing = guests.filter(guest => !byBand.has(guest.key));
+        if (missing.length) {
+            unavailable += period.nights;
+            const cell = row.insertCell();
+            cell.colSpan = 3;
+            cell.textContent = period.rates.length
+                ? `No rate for ${missing.map(guest => guest.label).join(', ')}` : 'Rate unavailable';
+        } else {
+            const nightly = ['base', 'festival', 'final'].map(field => guests.reduce((sum, guest) =>
+                sum + Math.round(byBand.get(guest.key)[field] * 100) * guest.count, 0));
+            nightly.forEach(cents => { row.insertCell().textContent = money.format(cents / 100); });
+            total += nightly[2] * period.nights;
+        }
+        for (const rate of period.rates) {
+            const detail = appendRow(guestRates, dates, previewGuestLabel(rate));
+            [rate.base, rate.festival, rate.final, rate.single_supplement].forEach(amount => {
+                detail.insertCell().textContent = money.format(amount);
+            });
+        }
+    }
+
+    document.getElementById('reviewPriceTable').hidden = false;
+    document.getElementById('reviewRateDetails').hidden = !guestRates.rows.length;
+    document.getElementById('reviewStayTotal').hidden = unavailable > 0;
+    document.getElementById('reviewStayAmount').textContent = unavailable ? '' : money.format(total / 100);
+    document.getElementById('reviewPriceStatus').textContent = unavailable
+        ? `Rates are missing for ${unavailable} of ${result.nights} nights. Choose different dates, a room, or guest counts.`
+        : `${result.nights} ${result.nights === 1 ? 'night' : 'nights'} · ${guestCount} ${guestCount === 1 ? 'guest' : 'guests'}`;
+}
+
+async function refreshRatePreview() {
+    previewRequest?.abort();
+    if (!reviewDraft) return;
+    const room = document.getElementById('previewRoom').value;
+    const checkIn = document.getElementById('previewCheckIn').value;
+    const checkOut = document.getElementById('previewCheckOut').value;
+    const status = document.getElementById('reviewPriceStatus');
+    ['reviewPriceTable', 'reviewStayTotal', 'reviewRateDetails'].forEach(id => { document.getElementById(id).hidden = true; });
+    ['reviewPriceRows', 'reviewGuestRates', 'reviewStayAmount'].forEach(id => { document.getElementById(id).replaceChildren(); });
+    if (!room || !checkIn || !checkOut) {
+        status.textContent = 'Choose a room, check-in and check-out to preview the stay.';
+        return;
+    }
+    if (checkOut <= checkIn) {
+        status.textContent = 'Check-out must be after check-in.';
+        return;
+    }
+    const capacity = Math.max(1, reviewDraft.room_cols.find(item => item.colId === room).max_cap);
+    const guests = Array.from(document.querySelectorAll('#previewGuests input'), (input, index) => {
+        input.max = capacity;
+        const band = reviewDraft.age_bands[index];
+        return { key: previewGuestKey(band), label: previewGuestLabel(band), count: Number(input.value) };
+    });
+    const guestCount = guests.reduce((sum, guest) => sum + guest.count, 0);
+    if (guests.some(guest => !Number.isSafeInteger(guest.count) || guest.count < 0) || !guestCount) {
+        status.textContent = 'Enter whole guest counts with at least one guest in the room.';
+        return;
+    }
+    if (guestCount > capacity) {
+        status.textContent = `This room sleeps ${capacity}. Reduce the guest count or choose another room.`;
+        return;
+    }
+    const controller = new AbortController();
+    previewRequest = controller;
+    status.textContent = 'Loading prices…';
+    try {
+        const query = new URLSearchParams({ room, check_in: checkIn, check_out: checkOut });
+        const response = await fetch('/manual/preview?' + query, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(reviewDraft), signal: controller.signal,
+        });
+        const result = await response.json();
+        if (controller.signal.aborted) return;
+        if (!response.ok && result.field) {
+            closeReviewDialog();
+            showServerFormWarning(result);
+            return;
+        }
+        if (!response.ok) throw new Error(result.error || 'Could not preview prices.');
+        renderStayPreview(result, guests.filter(guest => guest.count > 0), guestCount);
+    } catch (error) {
+        if (!controller.signal.aborted) status.textContent = error.message || 'Could not preview prices.';
+    } finally {
+        if (previewRequest === controller) previewRequest = null;
+    }
+}
+
+function updatePreviewCheckout() {
+    const checkIn = document.getElementById('previewCheckIn').value;
+    const checkout = document.getElementById('previewCheckOut');
+    if (!checkIn) {
+        checkout.removeAttribute('min');
+        return;
+    }
+    const next = new Date(`${checkIn}T00:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    checkout.min = next.toISOString().split('T')[0];
+    if (!checkout.value || checkout.value <= checkIn) checkout.value = checkout.min;
+}
+
 function openReviewDialog() {
     const s = workspaceSnapshot(), err = validateForm(s.data);
-    if (err) { setStatus('manualStatus','err','❌ '+err); return; }
+    if (err) { showFormWarning(err); return; }
+    clearFormWarning();
     const items = [['Hotel',s.data.hotel_name],['Location',s.data.location_name||'Not specified'],
         ['Contract year',s.data.contract_year||'Not specified'],['Meal plan',s.data.base_plan],
         ['Seasons',s.seasons],['Rooms',s.rooms],['Date ranges',s.dates],
@@ -3216,10 +4256,63 @@ function openReviewDialog() {
     const safe = v => String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;');
     document.getElementById('reviewGrid').innerHTML = items.map(([l,v]) =>
         `<div class="review-item"><span>${safe(l)}</span><strong>${safe(v)}</strong></div>`).join('');
+    const dates = s.data.date_ranges.map(range => ({ sid: range.sid, first: dmyToISO(range.start) }))
+        .sort((a, b) => a.first.localeCompare(b.first));
+    const room = document.getElementById('previewRoom');
+    room.replaceChildren(...s.data.room_cols.map(item => new Option(
+        s.data.room_cols.some(other => other !== item && other.name === item.name)
+            ? `${item.name} (capacity ${item.max_cap})` : item.name, item.colId)));
+    const start = dates[0];
+    const available = s.data.room_cols.find(item => Number.isFinite(s.data.cost_matrix[start.sid]?.[item.colId]));
+    if (available) room.value = available.colId;
+    document.getElementById('previewCheckIn').value = start.first;
+    document.getElementById('previewCheckOut').value = '';
+    updatePreviewCheckout();
+    const adultIndex = Math.max(0, s.data.age_bands.findIndex(band => band.label === 'adult'));
+    const fields = s.data.age_bands.map((band, index) => {
+        const field = document.createElement('div');
+        field.className = 'field';
+        const label = document.createElement('label');
+        const input = document.createElement('input');
+        input.id = label.htmlFor = `previewGuest${index}`;
+        label.textContent = previewGuestLabel(band);
+        input.type = 'number';
+        input.min = '0';
+        input.step = '1';
+        input.value = index === adultIndex ? '1' : '0';
+        field.append(label, input);
+        return field;
+    });
+    document.getElementById('previewGuests').replaceChildren(...fields);
+    document.getElementById('reviewRateDetails').open = false;
+    const importNote = document.getElementById('reviewImportNote');
+    const notices = [];
+    if (s.data.extra_supplements.some(supplement => supplement.csv_exact)) {
+        notices.push('Review prices preserved from the imported CSV in Extra Supplements.');
+    }
+    if (s.data.csv_rate_gaps.length) {
+        notices.push('Some room and guest rates are unavailable because the CSV had no price for them.');
+    }
+    importNote.textContent = notices.join(' ');
+    importNote.hidden = !notices.length;
+    reviewDraft = s.data;
     document.getElementById('reviewOverlay').classList.add('show');
-    document.getElementById('reviewConfirmBtn').focus();
+    document.getElementById('reviewTitle').focus();
+    refreshRatePreview();
 }
-function closeReviewDialog() { document.getElementById('reviewOverlay').classList.remove('show'); }
+function closeReviewDialog() {
+    previewRequest?.abort();
+    previewRequest = null;
+    reviewDraft = null;
+    document.getElementById('reviewOverlay').classList.remove('show');
+}
+document.getElementById('previewRoom').addEventListener('change', refreshRatePreview);
+document.getElementById('previewCheckIn').addEventListener('change', () => {
+    updatePreviewCheckout();
+    refreshRatePreview();
+});
+document.getElementById('previewCheckOut').addEventListener('change', refreshRatePreview);
+document.getElementById('previewGuests').addEventListener('change', refreshRatePreview);
 document.getElementById('reviewBackBtn').addEventListener('click', closeReviewDialog);
 document.getElementById('reviewConfirmBtn').addEventListener('click', () => { closeReviewDialog(); submitManualForm({showDownload:true}); });
 document.getElementById('reviewOverlay').addEventListener('click', e => { if(e.target.id==='reviewOverlay') closeReviewDialog(); });
@@ -3239,7 +4332,7 @@ function setFormViewMode(mode) {
     if (!full) showWizardStep(wizardStep);
     updateWorkspace();
 }
-function showWizardStep(step) {
+function showWizardStep(step, { scroll = true } = {}) {
     if (formViewMode === 'full') return;
     wizardStep=WIZARD_STEPS.includes(step)?step:'setup';
     const groups={setup:[wizardCard('m_name')],pricing:[wizardCard('rateTable'),wizardCard('dateRangeList'),wizardCard('roomList')],
@@ -3254,7 +4347,7 @@ function showWizardStep(step) {
     document.getElementById('wizardStepLabel').textContent=`Step ${i+1} of ${WIZARD_STEPS.length}`;
     document.querySelectorAll('.progress-bubble').forEach(b=>b.classList.toggle('current',b.dataset.step===wizardStep));
     if(wizardStep==='review') updateInlineReview();
-    window.scrollTo({top:document.getElementById('workspaceProgress').offsetTop-10,behavior:'smooth'});
+    if (scroll) window.scrollTo({top:document.getElementById('workspaceProgress').offsetTop-10,behavior:'smooth'});
 }
 function updateInlineReview(){
     const s=workspaceSnapshot(), entries=[['Hotel',s.data.hotel_name||'Missing'],['Year',s.data.contract_year||'Not specified'],
@@ -3278,7 +4371,10 @@ document.getElementById('wizardNextBtn').addEventListener('click',()=>{
     document.getElementById('manualStatus').classList.remove('show');
     showWizardStep(WIZARD_STEPS[WIZARD_STEPS.indexOf(wizardStep)+1]);
 });
-document.getElementById('topGenerateBtn').addEventListener('click',()=>showWizardStep('review'));
+document.getElementById('topGenerateBtn').addEventListener('click', () => {
+    if (formViewMode === 'full') openReviewDialog();
+    else showWizardStep('review');
+});
 document.getElementById('clearTopBtn').addEventListener('click',()=>document.getElementById('clearBtn').click());
 document.getElementById('focusModeBtn').addEventListener('click', e => {
     const enabled=document.body.classList.toggle('focus-mode');
@@ -3293,7 +4389,11 @@ document.getElementById('templateBtn').addEventListener('click', () => {
     const name=prompt('Template name (for example: Safari Lodge Standard)'); if(!name?.trim())return;
     const data=collectForm();
     data.hotel_name=''; data.location_name=''; data.contract_year=''; data.hotel_desc=''; data.notes=''; data.date_ranges=[];
-    Object.keys(data.cost_matrix).forEach(sid=>Object.keys(data.cost_matrix[sid]).forEach(cid=>data.cost_matrix[sid][cid]=0));
+    Object.values(data.cost_matrix).forEach(row => Object.keys(row).forEach(colId => { row[colId] = null; }));
+    data.room_cols.forEach(room => delete room.price_adjustments);
+    data.season_rows.forEach(season => delete season.price_adjustments);
+    data.extra_supplements = data.extra_supplements.filter(supplement => !supplement.csv_exact);
+    data.csv_rate_gaps = [];
     const templates=JSON.parse(localStorage.getItem(TEMPLATE_KEY)||'[]').filter(t=>t.name!==name.trim());
     templates.push({name:name.trim(),data}); localStorage.setItem(TEMPLATE_KEY,JSON.stringify(templates));
     document.getElementById('draftState').textContent='Template saved';
@@ -3317,6 +4417,7 @@ function initialiseAdvancedCards() {
     });
 }
 document.getElementById('manualFormWrap').addEventListener('input', e => {
+    clearEditedFormWarning(e.target);
     if(e.target.classList.contains('dr-start')) delete e.target.dataset.autoLinked;
     updateWorkspace(); saveDraftSoon();
 });
@@ -3349,7 +4450,8 @@ let currentEditOutputDir = '';
 async function submitManualForm({ showDownload }) {
     const data = collectForm();
     const err  = validateForm(data);
-    if (err) { setStatus('manualStatus', 'err', '❌ ' + err); return; }
+    if (err) { showFormWarning(err); return; }
+    clearFormWarning();
 
     if (!showDownload && currentEditOutputDir) data.save_to_output_dir = currentEditOutputDir;
 
@@ -3373,7 +4475,7 @@ async function submitManualForm({ showDownload }) {
             document.getElementById('draftState').textContent = 'Saved';
             if (showDownload) {
                 const dl = document.getElementById('manualDownloadBtn');
-                dl.href     = `/download/${result.output_dir}/${result.csv_file}`;
+                dl.href     = `/download/${encodeURIComponent(result.output_dir)}/${encodeURIComponent(result.csv_file)}`;
                 dl.download = result.csv_file;
                 document.getElementById('manualResultMsg').textContent =
                     `${result.row_count || '?'} rows generated for ${result.hotel_name}.`;
@@ -3384,7 +4486,7 @@ async function submitManualForm({ showDownload }) {
                     `Changes saved for ${result.hotel_name} (${result.row_count || '?'} rows).`);
             }
         } else {
-            setStatus('manualStatus', 'err', '❌ ' + result.error);
+            showServerFormWarning(result);
         }
     } catch(e) {
         setStatus('manualStatus', 'err', '❌ Network error: ' + e.message);
@@ -3399,6 +4501,7 @@ document.getElementById('saveChangesBtn').addEventListener('click', () =>
     submitManualForm({ showDownload: false }));
 
 function resetToInitialState() {
+    clearFormWarning();
     localStorage.removeItem(FORM_DRAFT_KEY);
     document.body.classList.remove('focus-mode', 'full-form-mode');
     wizardStep = 'setup';
@@ -3458,10 +4561,15 @@ document.getElementById('clearBtn').addEventListener('click', () => {
     document.getElementById('ageBandList').innerHTML = '';
     document.getElementById('extraSuppList').innerHTML = '';
     _col = 0; _row = 0;
+    roomPriceHistory.clear();
+    seasonPriceHistory.clear();
+    importedRateGaps = [];
+    loadGuideAccommodation();
 
     ['m_name','m_location','m_year','m_desc','m_room_desc','m_notes',
      's_bfast','s_lunch','s_dinner','s_single','s_hb','s_fb']
         .forEach(id => { document.getElementById(id).value = ''; });
+    document.getElementById('hotelNameLoadStatus').textContent = '';
     document.getElementById('m_restricted').value = 'FALSE';
     document.getElementById('m_ignore_margin').value = 'FALSE';
 
@@ -3490,9 +4598,14 @@ function dmyToISO(s) {
     return m ? `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}` : s;
 }
 
-function reloadContractData(data) {
+function reloadContractData(data, { scroll = true } = {}) {
+    clearFormWarning();
     console.info('[reloadContractData] loaded keys:', Object.keys(data || {}));
+    clearTimeout(draftTimer);
     currentEditOutputDir = data._output_dir || data.output_dir || '';
+    document.getElementById('draftState').textContent = currentEditOutputDir ? 'Saved contract' : 'Draft protection on';
+    document.getElementById('hotelNameLoadStatus').textContent = '';
+    document.getElementById('manualResult').classList.remove('show');
     // Switch to manual tab
     document.querySelectorAll('.mode-tab').forEach(b => b.classList.remove('active'));
     document.querySelectorAll('.mode-panel').forEach(p => p.classList.remove('active'));
@@ -3500,29 +4613,28 @@ function reloadContractData(data) {
     document.getElementById('panel-manual').classList.add('active');
 
     // ── Hotel info ───────────────────────────────────────
-    if (data.hotel_name)    document.getElementById('m_name').value = data.hotel_name;
-    if (data.location_name) document.getElementById('m_location').value = data.location_name;
-    if (data.room_desc)     document.getElementById('m_room_desc').value = data.room_desc;
+    document.getElementById('m_name').value = data.hotel_name ?? '';
+    document.getElementById('m_location').value = data.location_name ?? '';
+    document.getElementById('m_room_desc').value = data.room_desc ?? '';
     document.getElementById('m_restricted').value = data.inside_restricted_area || 'FALSE';
     document.getElementById('m_ignore_margin').value = data.ignore_proposal_margin || 'FALSE';
-    if (data.contract_year) document.getElementById('m_year').value = data.contract_year;
-    if (data.hotel_desc)    document.getElementById('m_desc').value = data.hotel_desc;
-    if (data.notes)         document.getElementById('m_notes').value = data.notes;
-    if (data.base_plan) {
-        const sel = document.getElementById('m_plan');
-        for (let o of sel.options) if (o.value === data.base_plan) { o.selected = true; break; }
-    }
+    document.getElementById('m_year').value = data.contract_year ?? '';
+    document.getElementById('m_desc').value = data.hotel_desc ?? '';
+    document.getElementById('m_notes').value = data.notes ?? '';
+    const mealPlan = document.getElementById('m_plan');
+    mealPlan.value = data.base_plan || 'BB';
+    if (!mealPlan.value) mealPlan.value = 'BB';
 
     // ── Supplements ──────────────────────────────────────
     const mc = data.meal_costs || {};
-    if (mc.breakfast) document.getElementById('s_bfast').value  = mc.breakfast;
-    if (mc.lunch)     document.getElementById('s_lunch').value  = mc.lunch;
-    if (mc.dinner)    document.getElementById('s_dinner').value = mc.dinner;
-    if (data.hb_supplement != null) document.getElementById('s_hb').value     = data.hb_supplement;
-    if (data.fb_supplement != null) document.getElementById('s_fb').value     = data.fb_supplement;
+    document.getElementById('s_bfast').value = mc.breakfast ?? '';
+    document.getElementById('s_lunch').value = mc.lunch ?? '';
+    document.getElementById('s_dinner').value = mc.dinner ?? '';
+    document.getElementById('s_hb').value = data.hb_supplement ?? '';
+    document.getElementById('s_fb').value = data.fb_supplement ?? '';
     // Global single supplement (if stored)
     const singleEl = document.getElementById('s_single');
-    if (singleEl && data.single_supplement != null) singleEl.value = data.single_supplement;
+    if (singleEl) singleEl.value = data.single_supplement ?? '';
 
     // ── Rate table ───────────────────────────────────────
     document.getElementById('rateTableBody').innerHTML = '';
@@ -3530,6 +4642,9 @@ function reloadContractData(data) {
     document.querySelectorAll('#rateTablePriceSourceRow .rt-ps-cell').forEach(th => th.remove());
     document.getElementById('roomList').innerHTML = '';
     _col = 0; _row = 0;
+    roomPriceHistory.clear();
+    seasonPriceHistory.clear();
+    importedRateGaps = [];
 
     let rawRooms   = data.room_cols   || [];
     let rawSeasons = data.season_rows || [];
@@ -3583,7 +4698,7 @@ function reloadContractData(data) {
                         (r.season_name && r.season_name === season.name)
                     )
                 );
-                costMatrix[season.sid][room.colId] = found ? (found.cost || 0) : 0;
+                costMatrix[season.sid][room.colId] = found?.cost ?? null;
             });
         });
     }
@@ -3641,10 +4756,29 @@ function reloadContractData(data) {
             if (newColId && costMatrix[s.sid] && costMatrix[s.sid][r.colId] !== undefined)
                 costs[newColId] = costMatrix[s.sid][r.colId];
         });
-        addSeasonTableRow(s.name || '', costs);
-        // Find the newly created row and record its sid
-        const newRows = document.querySelectorAll('#rateTableBody tr[data-row]');
-        sidMap[s.sid] = newRows[newRows.length - 1]?.dataset.row || '';
+        const sid = addSeasonTableRow(s.name || '', costs);
+        sidMap[s.sid] = sid;
+        const history = readSavedPriceHistory(s.price_adjustments).map(entry => ({
+            ...entry,
+            room_ids: Array.isArray(entry.room_ids)
+                ? entry.room_ids.filter(id => Object.hasOwn(colIdMap, id)).map(id => colIdMap[id]) : null,
+            changes: entry.changes.map(change => ({
+                ...change,
+                room_id: Object.hasOwn(colIdMap, change.room_id) ? colIdMap[change.room_id] : null,
+            })),
+        }));
+        if (history.length) seasonPriceHistory.set(sid, history);
+    });
+    rawRooms.forEach(room => {
+        const history = readSavedPriceHistory(room.price_adjustments)
+            .map(entry => ({
+                ...entry,
+                changes: entry.changes.map(change => ({
+                    ...change,
+                    season_id: Object.hasOwn(sidMap, change.season_id) ? sidMap[change.season_id] : null,
+                })),
+            }));
+        if (history.length) roomPriceHistory.set(colIdMap[room.colId], history);
     });
 
     // ── Date ranges ──────────────────────────────────────
@@ -3662,6 +4796,12 @@ function reloadContractData(data) {
     });
     if (!dateRanges.length) addDateRange();
 
+    const savedGuide = data.guide_accommodation;
+    loadGuideAccommodation(savedGuide ? {
+        ...savedGuide,
+        season_ids: (savedGuide.season_ids || []).map(sid => sidMap[sid]).filter(Boolean),
+    } : null);
+
     // ── Age bands ────────────────────────────────────────
     document.getElementById('ageBandList').innerHTML = '';
     ageBands.forEach(b => addBandRow(b));
@@ -3669,9 +4809,18 @@ function reloadContractData(data) {
 
     // ── Extra supplements ────────────────────────────────
     document.getElementById('extraSuppList').innerHTML = '';
-    extraSupplements.forEach(xs => addSuppRow(xs));
+    extraSupplements.forEach(xs => addSuppRow({
+        ...xs,
+        room_ids: (xs.room_ids || []).map(id => colIdMap[id]).filter(Boolean),
+        season_amounts: !xs.csv_exact ? xs.season_amounts : (xs.season_amounts || [])
+            .filter(amount => sidMap[amount.season_id])
+            .map(amount => ({ ...amount, season_id: sidMap[amount.season_id] })),
+    }));
+    importedRateGaps = (data.csv_rate_gaps || []).filter(gap => sidMap[gap.sid] && colIdMap[gap.col_id])
+        .map(gap => ({ ...gap, sid: sidMap[gap.sid], col_id: colIdMap[gap.col_id] }));
 
     recompose();
+    updateWorkspace();
     setTimeout(recomputeDerivedPrices, 150);  // ensure all price-source rooms get recalculated
     console.info('[reloadContractData] rendered:', {
         roomHeaders: document.querySelectorAll('#rateTableHead .rt-room-th').length,
@@ -3681,9 +4830,10 @@ function reloadContractData(data) {
         ageRows: document.querySelectorAll('#ageBandList .drow').length,
         supplementRows: document.querySelectorAll('#extraSuppList .supp-row').length,
     });
-    setStatus('manualStatus', 'ok',
-        '✅ Contract loaded — review the details below and click Generate CSV to save a new version');
-    setTimeout(() => document.getElementById('manualFormWrap')
+    setStatus('manualStatus', 'ok', currentEditOutputDir
+        ? 'Contract loaded. Use Save Changes to update this contract.'
+        : 'Contract loaded. Review the details and save a new version.');
+    if (scroll) setTimeout(() => document.getElementById('manualFormWrap')
         .scrollIntoView({behavior:'smooth', block:'start'}), 250);
 }
 
@@ -3702,9 +4852,7 @@ function reloadContractData(data) {
 
     if (!payload && reload !== '1') {
         try {
-            const res = await fetch(`/api/contracts/${encodeURIComponent(reload)}/entry_data`);
-            payload = await res.json();
-            if (payload.error) throw new Error(payload.error);
+            payload = await fetchLibraryContract(reload);
         } catch(e) {
             setStatus('manualStatus', 'err', 'Could not load contract data: ' + e.message);
             return;
@@ -3720,116 +4868,88 @@ function reloadContractData(data) {
 /* ══════════════════════════════════════════════════════
    BULK PRICE ADJUST (per room column)
 ══════════════════════════════════════════════════════ */
-let _papSign = {}; // colId → '+' or '-'
-let _papUndo = {}; // colId → previous values {sid: value}
+const adjustmentCurrency = new Intl.NumberFormat('en-US', {
+    style: 'currency', currency: 'USD', maximumFractionDigits: 2,
+});
 
-function toggleAdjustPopover(e, colId) {
-    e.stopPropagation();
-    // Close all other popovers first
-    document.querySelectorAll('.price-adjust-popover').forEach(p => {
-        if (p.id !== 'pap_' + colId) p.style.display = 'none';
-    });
-    document.getElementById('yearShiftPopover').style.display = 'none';
+let openRateAdjustment = null;
+const rateAdjustmentResize = new ResizeObserver(positionRateAdjustment);
 
-    const pap = document.getElementById('pap_' + colId);
-    if (pap.style.display !== 'none') { pap.style.display = 'none'; return; }
-
-    // Check if this is a derived room (price source set)
-    const psCell = document.querySelector(`#rateTablePriceSourceRow .rt-ps-cell[data-col="${colId}"]`);
-    const isDerived = psCell?.querySelector('.rt-price-source')?.value;
-    if (isDerived) {
-        pap.innerHTML = `<div class="pap-title">📈 Adjust Room</div>
-          <div style="font-size:.8em;color:var(--muted);">This room's prices are auto-derived.<br>Change the % in the Price Source row instead.</div>
-          <div class="pap-actions"><button class="pap-cancel" onclick="closeAllPopovers()">Close</button></div>`;
-        pap.onclick = event => event.stopPropagation();
-        pap.style.display = 'block';
-        positionAdjustPopover(colId);
+function positionRateAdjustment() {
+    if (!openRateAdjustment) return;
+    const { popover, trigger } = openRateAdjustment;
+    if (!trigger.isConnected) {
+        closeAllPopovers();
         return;
     }
+    const viewport = window.visualViewport;
+    const leftEdge = (viewport?.offsetLeft ?? 0) + 8;
+    const topEdge = (viewport?.offsetTop ?? 0) + 8;
+    const rightEdge = leftEdge + (viewport?.width ?? window.innerWidth) - 16;
+    const bottomEdge = topEdge + (viewport?.height ?? window.innerHeight) - 16;
+    popover.style.maxWidth = `${rightEdge - leftEdge}px`;
+    popover.style.maxHeight = `${bottomEdge - topEdge}px`;
 
-    if (!_papSign[colId]) _papSign[colId] = '+';
-    const roomName = document.querySelector(`#rateTableHead .rt-room-th[data-col="${colId}"] .rt-room-name-input`)?.value || 'Room';
-
-    pap.innerHTML = `
-      <div class="pap-title">📈 Adjust: ${roomName}</div>
-      <div class="pap-row">
-        <div class="pap-sign">
-          <button id="papPlus_${colId}"  onclick="setPapSign('${colId}','+')"
-                  class="${_papSign[colId]==='+' ? 'active':''}">+</button>
-          <button id="papMinus_${colId}" onclick="setPapSign('${colId}','-')"
-                  class="${_papSign[colId]==='-' ? 'active':''}">−</button>
-        </div>
-        <input class="pap-inp" type="number" id="papVal_${colId}"
-               min="0" step="0.01" placeholder="0.00"
-               oninput="updatePapPreview('${colId}')">
-        <select class="pap-unit" id="papUnit_${colId}" onchange="updatePapPreview('${colId}')">
-          <option value="usd">$</option>
-          <option value="pct">%</option>
-        </select>
-      </div>
-      <div class="pap-preview" id="papPreview_${colId}">Enter an amount to preview</div>
-      <div class="pap-actions">
-        <button class="pap-apply" onclick="applyPriceAdjust('${colId}')">Apply to All Seasons</button>
-        <button class="pap-undo"  id="papUndo_${colId}" onclick="undoPriceAdjust('${colId}')">↩ Undo</button>
-        <button class="pap-cancel" onclick="closeAllPopovers()">✕</button>
-      </div>`;
-    pap.onclick = event => event.stopPropagation();
-    pap.style.display = 'block';
-    positionAdjustPopover(colId);
-    document.getElementById('papVal_' + colId)?.focus();
+    const anchor = trigger.getBoundingClientRect();
+    const { width, height } = popover.getBoundingClientRect();
+    const toolbar = document.querySelector('.workspace-bar')?.getBoundingClientRect();
+    const toolbarBottom = toolbar && toolbar.top <= topEdge + 8 && toolbar.bottom > topEdge
+        ? toolbar.bottom + 8 : topEdge;
+    const topLimit = bottomEdge - toolbarBottom >= height ? toolbarBottom : topEdge;
+    const above = anchor.top - height - 8;
+    const below = anchor.bottom + 8;
+    const left = Math.max(leftEdge, Math.min(anchor.left + anchor.width / 2 - width / 2, rightEdge - width));
+    const top = Math.max(topLimit, Math.min(above >= topLimit ? above : below, bottomEdge - height));
+    popover.style.left = `${left}px`;
+    popover.style.top = `${top}px`;
 }
 
-function positionAdjustPopover(colId) {
-    const pap = document.getElementById('pap_' + colId);
-    const header = document.querySelector(`#rateTableHead .rt-room-th[data-col="${colId}"]`);
-    if (!pap || !header) return;
+function prepareRateAdjustment(event, popover) {
+    event.stopPropagation();
+    const alreadyOpen = openRateAdjustment?.popover === popover;
+    closeAllPopovers();
+    if (!popover || alreadyOpen) return false;
+    popover.onclick = click => click.stopPropagation();
+    return true;
+}
 
-    const rect = header.getBoundingClientRect();
-    const popRect = pap.getBoundingClientRect();
-    const left = rect.left + rect.width / 2;
-    const preferredTop = rect.top - popRect.height - 8;
-    const top = preferredTop >= 8 ? preferredTop : rect.bottom + 8;
-
-    pap.style.left = `${Math.max(130, Math.min(window.innerWidth - 130, left))}px`;
-    pap.style.top = `${top}px`;
+function showRateAdjustment(popover, trigger) {
+    openRateAdjustment = { popover, trigger };
+    popover.showPopover();
+    trigger.setAttribute('aria-expanded', 'true');
+    positionRateAdjustment();
+    rateAdjustmentResize.observe(popover);
+    (popover.querySelector('.pap-inp') || popover.querySelector('.pap-cancel'))?.focus({ preventScroll: true });
 }
 
 function toggleAdjustPopover(e, colId) {
-    e.stopPropagation();
-    document.querySelectorAll('.price-adjust-popover').forEach(p => {
-        if (p.id !== 'pap_' + colId) p.style.display = 'none';
-    });
-    document.getElementById('yearShiftPopover').style.display = 'none';
-
     const pap = document.getElementById('pap_' + colId);
-    if (!pap) return;
-    if (pap.style.display !== 'none') {
-        pap.style.display = 'none';
-        return;
-    }
+    if (!prepareRateAdjustment(e, pap)) return;
 
     const psCell = document.querySelector(`#rateTablePriceSourceRow .rt-ps-cell[data-col="${colId}"]`);
     const isDerived = psCell?.querySelector('.rt-price-source')?.value;
-    pap.onclick = event => event.stopPropagation();
-
     if (isDerived) {
         pap.innerHTML = `<div class="pap-title">Adjust Room</div>
           <div style="font-size:.8em;color:var(--muted);">This room is auto-derived. Change the % in the Price Source row instead.</div>
-          <div class="pap-actions"><button class="pap-cancel" onclick="closeAllPopovers()">Close</button></div>`;
-        pap.style.display = 'block';
-        positionAdjustPopover(colId);
+          <div class="pap-actions"><button class="pap-cancel" onclick="closeAllPopovers()">Close</button></div>
+          <div class="pap-history" hidden></div>`;
+        renderRoomAdjustmentHistory(colId);
+        showRateAdjustment(pap, e.currentTarget);
         return;
     }
 
-    if (!_papSign[colId]) _papSign[colId] = '+';
+    const last = roomPriceHistory.get(colId)?.at(-1);
+    const isDeduction = last?.sign === '-';
     const roomName = document.querySelector(`#rateTableHead .rt-room-th[data-col="${colId}"] .rt-room-name-input`)?.value || 'Room';
 
     pap.innerHTML = `
-      <div class="pap-title">Adjust: ${roomName}</div>
+      <div class="pap-title"></div>
       <div class="pap-row">
         <div class="pap-sign">
-          <button id="papPlus_${colId}" onclick="setPapSign('${colId}','+')" class="${_papSign[colId] === '+' ? 'active' : ''}">+</button>
-          <button id="papMinus_${colId}" onclick="setPapSign('${colId}','-')" class="${_papSign[colId] === '-' ? 'active' : ''}">-</button>
+          <button id="papPlus_${colId}" onclick="setPapSign('${colId}','+')" aria-label="Add to rates"
+                  aria-pressed="${!isDeduction}" class="${isDeduction ? '' : 'active'}">+</button>
+          <button id="papMinus_${colId}" onclick="setPapSign('${colId}','-')" aria-label="Deduct from rates"
+                  aria-pressed="${isDeduction}" class="${isDeduction ? 'active' : ''}">-</button>
         </div>
         <input class="pap-inp" type="number" id="papVal_${colId}" min="0" step="0.01" placeholder="0.00" oninput="updatePapPreview('${colId}')">
         <select class="pap-unit" id="papUnit_${colId}" onchange="updatePapPreview('${colId}')">
@@ -3840,275 +4960,304 @@ function toggleAdjustPopover(e, colId) {
       <div class="pap-preview" id="papPreview_${colId}">Enter an amount to preview</div>
       <div class="pap-actions">
         <button class="pap-apply" onclick="applyPriceAdjust('${colId}')">Apply</button>
-        <button class="pap-undo" id="papUndo_${colId}" onclick="undoPriceAdjust('${colId}')">Undo</button>
+        <button class="pap-undo" id="papUndo_${colId}" onclick="undoPriceAdjust('${colId}')">Undo last</button>
         <button class="pap-cancel" onclick="closeAllPopovers()">Close</button>
-      </div>`;
-    pap.style.display = 'block';
-    positionAdjustPopover(colId);
-    document.getElementById('papVal_' + colId)?.focus();
+      </div>
+      <div class="pap-history" hidden></div>`;
+    pap.querySelector('.pap-title').textContent = 'Adjust ' + roomName;
+    document.getElementById('papUnit_' + colId).value = last?.unit === 'pct' ? 'pct' : 'usd';
+    renderRoomAdjustmentHistory(colId);
+    showRateAdjustment(pap, e.currentTarget);
 }
 
 function setPapSign(colId, sign) {
-    _papSign[colId] = sign;
-    document.getElementById('papPlus_'  + colId)?.classList.toggle('active', sign === '+');
-    document.getElementById('papMinus_' + colId)?.classList.toggle('active', sign === '-');
+    const add = document.getElementById('papPlus_' + colId);
+    const deduct = document.getElementById('papMinus_' + colId);
+    add.classList.toggle('active', sign === '+');
+    deduct.classList.toggle('active', sign === '-');
+    add.setAttribute('aria-pressed', String(sign === '+'));
+    deduct.setAttribute('aria-pressed', String(sign === '-'));
     updatePapPreview(colId);
 }
 
-function updatePapPreview(colId) {
-    const val  = parseFloat(document.getElementById('papVal_' + colId)?.value) || 0;
-    const unit = document.getElementById('papUnit_' + colId)?.value || 'usd';
-    const sign = _papSign[colId] || '+';
-    const el   = document.getElementById('papPreview_' + colId);
-    if (!el || !val) { if(el) el.textContent = 'Enter an amount to preview'; return; }
+function readRoomAdjustment(colId) {
+    const amount = document.getElementById('papVal_' + colId)?.valueAsNumber;
+    if (!Number.isFinite(amount) || amount <= 0) return null;
+    return {
+        amount,
+        unit: document.getElementById('papUnit_' + colId).value,
+        sign: document.getElementById('papMinus_' + colId).classList.contains('active') ? '-' : '+',
+    };
+}
 
-    const rows = document.querySelectorAll('#rateTableBody tr[data-row]');
-    const previews = [];
-    rows.forEach(tr => {
-        const inp     = tr.querySelector(`td[data-col="${colId}"] .rt-cost-input`);
-        if (!inp || inp.disabled) return;
-        const current = parseFloat(inp.value) || 0;
-        const delta   = unit === 'pct' ? current * val / 100 : val;
-        const newVal  = sign === '+' ? current + delta : Math.max(0, current - delta);
-        const season  = tr.querySelector('.rt-season-input')?.value || '';
-        previews.push(`${season}: ${current.toFixed(2)} → ${newVal.toFixed(2)}`);
-    });
-    el.textContent = previews.length ? previews.join(' · ') : 'No editable cells';
+function roomAdjustmentChanges(colId, { amount, unit, sign }) {
+    const changes = [];
+    for (const row of document.querySelectorAll('#rateTableBody tr[data-row]')) {
+        const input = row.querySelector(`td[data-col="${colId}"] .rt-cost-input`);
+        const change = priceCellChange(input, { amount, unit, sign });
+        if (!change) continue;
+        changes.push({
+            ...change,
+            season_id: row.dataset.row,
+            season_name: row.querySelector('.rt-season-input')?.value.trim() || 'Season',
+        });
+    }
+    return changes;
+}
+
+function priceCellChange(input, { amount, unit, sign }) {
+    if (!input || input.disabled) return null;
+    const before = input.value;
+    const rate = Number(before) || 0;
+    const delta = unit === 'pct' ? rate * amount / 100 : amount;
+    const after = Number((sign === '+' ? rate + delta : Math.max(0, rate - delta)).toFixed(2));
+    return Number.isFinite(after) && after !== rate ? { input, before, after } : null;
 }
 
 function updatePapPreview(colId) {
-    const val = parseFloat(document.getElementById('papVal_' + colId)?.value) || 0;
-    const unit = document.getElementById('papUnit_' + colId)?.value || 'usd';
-    const sign = _papSign[colId] || '+';
-    const el = document.getElementById('papPreview_' + colId);
-    if (!el || !val) {
-        if (el) el.textContent = 'Enter an amount to preview';
-        return;
-    }
-
-    const previews = [];
-    document.querySelectorAll('#rateTableBody tr[data-row]').forEach(tr => {
-        const inp = tr.querySelector(`td[data-col="${colId}"] .rt-cost-input`);
-        if (!inp || inp.disabled) return;
-        const current = parseFloat(inp.value) || 0;
-        const delta = unit === 'pct' ? current * val / 100 : val;
-        const newVal = sign === '+' ? current + delta : Math.max(0, current - delta);
-        const season = tr.querySelector('.rt-season-input')?.value || 'Season';
-        previews.push(`${season}: ${current.toFixed(2)} -> ${newVal.toFixed(2)}`);
-    });
-    el.textContent = previews.length ? previews.join(' | ') : 'No editable cells';
+    const preview = document.getElementById('papPreview_' + colId);
+    const adjustment = readRoomAdjustment(colId);
+    const changes = adjustment ? roomAdjustmentChanges(colId, adjustment) : [];
+    preview.textContent = changes.length ? changes.map(formatRateCellChange).join(' · ')
+        : (adjustment ? 'No prices would change' : 'Enter an amount to preview');
 }
 
 function applyPriceAdjust(colId) {
-    const val  = parseFloat(document.getElementById('papVal_' + colId)?.value) || 0;
-    const unit = document.getElementById('papUnit_' + colId)?.value || 'usd';
-    const sign = _papSign[colId] || '+';
-    if (!val) return;
-
-    // Save undo snapshot
-    const snap = {};
-    document.querySelectorAll('#rateTableBody tr[data-row]').forEach(tr => {
-        const inp = tr.querySelector(`td[data-col="${colId}"] .rt-cost-input`);
-        if (inp && !inp.disabled) snap[tr.dataset.row] = inp.value;
+    const adjustment = readRoomAdjustment(colId);
+    if (!adjustment) return;
+    const changes = roomAdjustmentChanges(colId, adjustment);
+    if (!changes.length) return;
+    const history = roomPriceHistory.get(colId) || [];
+    const recordedChanges = changes.map(({ input, ...change }) => {
+        input.value = change.after.toFixed(2);
+        return change;
     });
-    _papUndo[colId] = snap;
+    history.push({ ...adjustment, applied_at: new Date().toISOString(), changes: recordedChanges });
+    roomPriceHistory.set(colId, history);
+    finishRoomAdjustment(colId);
+}
 
-    // Apply
-    document.querySelectorAll('#rateTableBody tr[data-row]').forEach(tr => {
-        const inp = tr.querySelector(`td[data-col="${colId}"] .rt-cost-input`);
-        if (!inp || inp.disabled) return;
-        const current = parseFloat(inp.value) || 0;
-        const delta   = unit === 'pct' ? current * val / 100 : val;
-        const newVal  = sign === '+' ? current + delta : Math.max(0, current - delta);
-        inp.value = newVal.toFixed(2);
+function roomAdjustmentUndoInputs(colId, adjustment) {
+    return adjustmentUndoInputs(adjustment, change => change.season_id && rateCell(change.season_id, colId));
+}
+
+function adjustmentUndoInputs(adjustment, findInput) {
+    if (!adjustment || adjustment.undone_at || !adjustment.changes.length) return [];
+    const inputs = adjustment.changes.map(change => {
+        const input = findInput(change);
+        return input && !input.disabled && input.value !== '' && Number(input.value) === change.after ? input : null;
     });
-
-    recomputeDerivedPrices();
-
-    // Show undo button
-    const undoBtn = document.getElementById('papUndo_' + colId);
-    if (undoBtn) undoBtn.style.display = 'inline-block';
-
-    updatePapPreview(colId);
+    return inputs.every(Boolean) ? inputs : [];
 }
 
 function undoPriceAdjust(colId) {
-    const snap = _papUndo[colId];
-    if (!snap) return;
-    Object.entries(snap).forEach(([sid, val]) => {
-        const inp = document.querySelector(
-            `#rateTableBody tr[data-row="${sid}"] td[data-col="${colId}"] .rt-cost-input`);
-        if (inp) inp.value = val;
-    });
-    delete _papUndo[colId];
-    recomputeDerivedPrices();
-    const undoBtn = document.getElementById('papUndo_' + colId);
-    if (undoBtn) undoBtn.style.display = 'none';
-    updatePapPreview(colId);
+    const last = roomPriceHistory.get(colId)?.at(-1);
+    const inputs = roomAdjustmentUndoInputs(colId, last);
+    if (!inputs.length) return;
+    inputs.forEach((input, index) => { input.value = last.changes[index].before; });
+    last.undone_at = new Date().toISOString();
+    finishRoomAdjustment(colId);
 }
 
-/* ══════════════════════════════════════════════════════
-   YEAR SHIFT (date ranges)
-══════════════════════════════════════════════════════ */
-let _rowPapSign = {}; // sid -> '+' or '-'
-let _rowPapUndo = {}; // sid -> previous values {colId: value}
+function finishRoomAdjustment(colId) {
+    recomputeDerivedPrices();
+    renderRoomAdjustmentHistory(colId);
+    updatePapPreview(colId);
+    updateWorkspace();
+    saveDraftSoon();
+}
 
-function toggleSeasonAdjustPopover(e, sid) {
-    e.stopPropagation();
-    document.querySelectorAll('.price-adjust-popover').forEach(p => {
-        if (p.id !== 'pap_row_' + sid) p.style.display = 'none';
-    });
-    document.getElementById('yearShiftPopover').style.display = 'none';
+function readSavedPriceHistory(entries) {
+    if (!Array.isArray(entries)) return [];
+    return entries.filter(entry => entry && Number.isFinite(entry.amount) && Array.isArray(entry.changes)
+        && entry.changes.every(change => change && typeof change.before === 'string' && Number.isFinite(change.after)));
+}
 
-    const pap = document.getElementById('pap_row_' + sid);
-    if (!pap) return;
-    if (pap.style.display !== 'none') {
-        pap.style.display = 'none';
-        return;
+function formatRateCellChange(change) {
+    const before = change.before === '' ? 'blank' : adjustmentCurrency.format(Number(change.before));
+    return `${change.season_name ?? change.room_name} · ${before} → ${adjustmentCurrency.format(change.after)}`;
+}
+
+function formatPriceAdjustment(adjustment, itemName) {
+    const sign = adjustment.sign === '-' ? '−' : '+';
+    const amount = adjustment.unit === 'pct' ? adjustment.amount + '%' : adjustmentCurrency.format(adjustment.amount);
+    const count = adjustment.changes.length;
+    return `${sign}${amount} · ${count} ${itemName}${count === 1 ? '' : 's'}${adjustment.undone_at ? ' · Undone' : ''}`;
+}
+
+function renderRoomAdjustmentHistory(colId) {
+    const popover = document.getElementById('pap_' + colId);
+    const history = roomPriceHistory.get(colId) || [];
+    renderPriceAdjustmentHistory(popover, history, roomAdjustmentUndoInputs(colId, history.at(-1)).length, 'season');
+}
+
+function renderPriceAdjustmentHistory(popover, history, canUndo, itemName) {
+    const panel = popover.querySelector('.pap-history');
+    const last = history.at(-1);
+    const undo = popover.querySelector('.pap-undo');
+    if (undo) undo.style.display = canUndo ? 'inline-block' : 'none';
+    panel.hidden = !last;
+    if (!last) return;
+
+    const latest = document.createElement('p');
+    const label = document.createElement('strong');
+    label.textContent = formatPriceAdjustment(last, itemName);
+    latest.append('Last adjustment ', label);
+    const details = document.createElement('details');
+    details.open = panel.querySelector('details')?.open || false;
+    const summary = document.createElement('summary');
+    summary.textContent = `Adjustment history (${history.length})`;
+    const list = document.createElement('ol');
+    for (const entry of [...history].reverse()) {
+        const item = document.createElement('li');
+        const adjustment = document.createElement('strong');
+        adjustment.textContent = formatPriceAdjustment(entry, itemName);
+        const date = document.createElement('time');
+        date.dateTime = entry.applied_at;
+        date.textContent = new Date(entry.applied_at).toLocaleString();
+        const prices = document.createElement('span');
+        prices.className = 'pap-history-prices';
+        prices.textContent = entry.changes.map(formatRateCellChange).join(' · ');
+        item.append(adjustment, date, prices);
+        list.append(item);
     }
+    details.append(summary, list);
+    panel.replaceChildren(latest, details);
+}
 
-    if (!_rowPapSign[sid]) _rowPapSign[sid] = '+';
-    const seasonName = document.querySelector(`#rateTableBody tr[data-row="${sid}"] .rt-season-input`)?.value || 'Season';
-    const roomOptions = getRoomColumns().map(c => {
-        const label = c.name || '(unnamed)';
-        return `<option value="${c.colId}">${label}</option>`;
-    }).join('');
+/* ── Bulk price adjust per season row ───────────────── */
+function toggleSeasonAdjustPopover(e, sid) {
+    const pap = document.getElementById('pap_row_' + sid);
+    if (!prepareRateAdjustment(e, pap)) return;
+
+    const last = seasonPriceHistory.get(sid)?.at(-1);
+    const isDeduction = last?.sign === '-';
+    const seasonName = document.querySelector(`#rateTableBody tr[data-row="${sid}"] .rt-season-input`)?.value.trim() || 'Season';
 
     pap.innerHTML = `
-      <div class="pap-title">Adjust Season: ${seasonName}</div>
+      <div class="pap-title"></div>
       <div class="pap-row">
         <div class="pap-sign">
-          <button id="rowPapPlus_${sid}" onclick="setRowPapSign('${sid}','+')" class="${_rowPapSign[sid] === '+' ? 'active' : ''}">+</button>
-          <button id="rowPapMinus_${sid}" onclick="setRowPapSign('${sid}','-')" class="${_rowPapSign[sid] === '-' ? 'active' : ''}">-</button>
+          <button id="rowPapPlus_${sid}" onclick="setRowPapSign('${sid}','+')" aria-label="Add to rates"
+                  aria-pressed="${!isDeduction}" class="${isDeduction ? '' : 'active'}">+</button>
+          <button id="rowPapMinus_${sid}" onclick="setRowPapSign('${sid}','-')" aria-label="Deduct from rates"
+                  aria-pressed="${isDeduction}" class="${isDeduction ? 'active' : ''}">-</button>
         </div>
-        <input class="pap-inp" type="number" id="rowPapVal_${sid}" min="0" step="0.01" placeholder="0.00" oninput="updateSeasonAdjustPreview('${sid}')">
-        <select class="pap-unit" id="rowPapUnit_${sid}" onchange="updateSeasonAdjustPreview('${sid}')">
+        <input class="pap-inp" type="number" id="rowPapVal_${sid}" min="0" step="0.01" placeholder="0.00"
+               aria-label="Adjustment amount" oninput="updateSeasonAdjustPreview('${sid}')">
+        <select class="pap-unit" id="rowPapUnit_${sid}" aria-label="Adjustment unit" onchange="updateSeasonAdjustPreview('${sid}')">
           <option value="usd">$</option>
           <option value="pct">%</option>
         </select>
       </div>
       <div class="pap-field">
-        <div class="pap-field-label">Rooms to adjust</div>
-        <select class="pap-room-select" id="rowPapRooms_${sid}" multiple onchange="updateSeasonAdjustPreview('${sid}')">
-          ${roomOptions}
-        </select>
+        <label class="pap-field-label" for="rowPapRooms_${sid}">Rooms to adjust</label>
+        <select class="pap-room-select" id="rowPapRooms_${sid}" multiple onchange="updateSeasonAdjustPreview('${sid}')"></select>
         <div class="pap-hint">Leave empty for all editable rooms.</div>
       </div>
       <div class="pap-preview" id="rowPapPreview_${sid}">Enter an amount to preview</div>
       <div class="pap-actions">
         <button class="pap-apply" onclick="applySeasonPriceAdjust('${sid}')">Apply</button>
-        <button class="pap-undo" id="rowPapUndo_${sid}" onclick="undoSeasonPriceAdjust('${sid}')">Undo</button>
+        <button class="pap-undo" id="rowPapUndo_${sid}" onclick="undoSeasonPriceAdjust('${sid}')">Undo last</button>
         <button class="pap-cancel" onclick="closeAllPopovers()">Close</button>
-      </div>`;
-    pap.onclick = event => event.stopPropagation();
-    pap.style.display = 'block';
-    positionSeasonAdjustPopover(sid);
-    document.getElementById('rowPapVal_' + sid)?.focus();
-}
-
-function getSelectedSeasonAdjustCols(sid) {
-    const selected = selectedOptions(document.getElementById('rowPapRooms_' + sid));
-    return selected.length ? new Set(selected) : null;
-}
-
-function positionSeasonAdjustPopover(sid) {
-    const pap = document.getElementById('pap_row_' + sid);
-    const cell = document.querySelector(`#rateTableBody tr[data-row="${sid}"] .rt-season-cell`);
-    if (!pap || !cell) return;
-
-    const rect = cell.getBoundingClientRect();
-    const popRect = pap.getBoundingClientRect();
-    const left = rect.left + rect.width / 2;
-    const preferredTop = rect.top - popRect.height - 8;
-    const top = preferredTop >= 8 ? preferredTop : rect.bottom + 8;
-
-    pap.style.left = `${Math.max(130, Math.min(window.innerWidth - 130, left))}px`;
-    pap.style.top = `${top}px`;
+      </div>
+      <div class="pap-history" hidden></div>`;
+    pap.querySelector('.pap-title').textContent = `Adjust ${seasonName} season`;
+    const roomSelect = document.getElementById('rowPapRooms_' + sid);
+    const options = getRoomColumns().map(room => new Option(room.name || '(unnamed)', room.colId, false,
+        last?.room_ids?.includes(room.colId) || false));
+    roomSelect.replaceChildren(...options);
+    const rememberedScope = last && (!last.room_ids || roomSelect.selectedOptions.length);
+    document.getElementById('rowPapVal_' + sid).value = rememberedScope ? last.amount : '';
+    document.getElementById('rowPapUnit_' + sid).value = last?.unit === 'pct' ? 'pct' : 'usd';
+    renderSeasonAdjustmentHistory(sid);
+    updateSeasonAdjustPreview(sid);
+    showRateAdjustment(pap, e.currentTarget);
 }
 
 function setRowPapSign(sid, sign) {
-    _rowPapSign[sid] = sign;
-    document.getElementById('rowPapPlus_' + sid)?.classList.toggle('active', sign === '+');
-    document.getElementById('rowPapMinus_' + sid)?.classList.toggle('active', sign === '-');
+    const add = document.getElementById('rowPapPlus_' + sid);
+    const deduct = document.getElementById('rowPapMinus_' + sid);
+    add.classList.toggle('active', sign === '+');
+    deduct.classList.toggle('active', sign === '-');
+    add.setAttribute('aria-pressed', String(sign === '+'));
+    deduct.setAttribute('aria-pressed', String(sign === '-'));
     updateSeasonAdjustPreview(sid);
+}
+
+function readSeasonAdjustment(sid) {
+    const amount = document.getElementById('rowPapVal_' + sid)?.valueAsNumber;
+    if (!Number.isFinite(amount) || amount <= 0) return null;
+    const selected = selectedOptions(document.getElementById('rowPapRooms_' + sid));
+    return {
+        amount,
+        unit: document.getElementById('rowPapUnit_' + sid).value,
+        sign: document.getElementById('rowPapMinus_' + sid).classList.contains('active') ? '-' : '+',
+        room_ids: selected.length ? selected : null,
+    };
+}
+
+function seasonAdjustmentChanges(sid, adjustment) {
+    const changes = [];
+    for (const room of getRoomColumns()) {
+        if (adjustment.room_ids && !adjustment.room_ids.includes(room.colId)) continue;
+        const change = priceCellChange(rateCell(sid, room.colId), adjustment);
+        if (change) changes.push({ ...change, room_id: room.colId, room_name: room.name || 'Room' });
+    }
+    return changes;
 }
 
 function updateSeasonAdjustPreview(sid) {
-    const val = parseFloat(document.getElementById('rowPapVal_' + sid)?.value) || 0;
-    const unit = document.getElementById('rowPapUnit_' + sid)?.value || 'usd';
-    const sign = _rowPapSign[sid] || '+';
-    const el = document.getElementById('rowPapPreview_' + sid);
-    if (!el || !val) {
-        if (el) el.textContent = 'Enter an amount to preview';
-        return;
-    }
-
-    const tr = document.querySelector(`#rateTableBody tr[data-row="${sid}"]`);
-    if (!tr) return;
-
-    const previews = [];
-    const selectedCols = getSelectedSeasonAdjustCols(sid);
-    tr.querySelectorAll('.rt-cost-input').forEach(inp => {
-        if (inp.disabled) return;
-        const colId = inp.dataset.col;
-        if (selectedCols && !selectedCols.has(colId)) return;
-        const current = parseFloat(inp.value) || 0;
-        const delta = unit === 'pct' ? current * val / 100 : val;
-        const newVal = sign === '+' ? current + delta : Math.max(0, current - delta);
-        const room = document.querySelector(`#rateTableHead .rt-room-th[data-col="${colId}"] .rt-room-name-input`)?.value || 'Room';
-        previews.push(`${room}: ${current.toFixed(2)} -> ${newVal.toFixed(2)}`);
-    });
-    el.textContent = previews.length ? previews.join(' | ') : 'No editable cells';
+    const preview = document.getElementById('rowPapPreview_' + sid);
+    const adjustment = readSeasonAdjustment(sid);
+    const changes = adjustment ? seasonAdjustmentChanges(sid, adjustment) : [];
+    preview.textContent = changes.length ? changes.map(formatRateCellChange).join(' · ')
+        : (adjustment ? 'No prices would change' : 'Enter an amount to preview');
 }
 
 function applySeasonPriceAdjust(sid) {
-    const val = parseFloat(document.getElementById('rowPapVal_' + sid)?.value) || 0;
-    const unit = document.getElementById('rowPapUnit_' + sid)?.value || 'usd';
-    const sign = _rowPapSign[sid] || '+';
-    if (!val) return;
-
-    const tr = document.querySelector(`#rateTableBody tr[data-row="${sid}"]`);
-    if (!tr) return;
-
-    const snap = {};
-    const selectedCols = getSelectedSeasonAdjustCols(sid);
-    tr.querySelectorAll('.rt-cost-input').forEach(inp => {
-        if (selectedCols && !selectedCols.has(inp.dataset.col)) return;
-        if (!inp.disabled) snap[inp.dataset.col] = inp.value;
+    const adjustment = readSeasonAdjustment(sid);
+    if (!adjustment) return;
+    const changes = seasonAdjustmentChanges(sid, adjustment);
+    if (!changes.length) return;
+    const recordedChanges = changes.map(({ input, ...change }) => {
+        input.value = change.after.toFixed(2);
+        return change;
     });
-    _rowPapUndo[sid] = snap;
+    const history = seasonPriceHistory.get(sid) || [];
+    history.push({ ...adjustment, applied_at: new Date().toISOString(), changes: recordedChanges });
+    seasonPriceHistory.set(sid, history);
+    finishSeasonAdjustment(sid);
+}
 
-    tr.querySelectorAll('.rt-cost-input').forEach(inp => {
-        if (inp.disabled) return;
-        if (selectedCols && !selectedCols.has(inp.dataset.col)) return;
-        const current = parseFloat(inp.value) || 0;
-        const delta = unit === 'pct' ? current * val / 100 : val;
-        const newVal = sign === '+' ? current + delta : Math.max(0, current - delta);
-        inp.value = newVal.toFixed(2);
-    });
-
-    recomputeDerivedPrices();
-
-    const undoBtn = document.getElementById('rowPapUndo_' + sid);
-    if (undoBtn) undoBtn.style.display = 'inline-block';
-    updateSeasonAdjustPreview(sid);
+function seasonAdjustmentUndoInputs(sid, adjustment) {
+    return adjustmentUndoInputs(adjustment, change => change.room_id && rateCell(sid, change.room_id));
 }
 
 function undoSeasonPriceAdjust(sid) {
-    const snap = _rowPapUndo[sid];
-    if (!snap) return;
-    Object.entries(snap).forEach(([colId, val]) => {
-        const inp = document.querySelector(
-            `#rateTableBody tr[data-row="${sid}"] td[data-col="${colId}"] .rt-cost-input`);
-        if (inp) inp.value = val;
-    });
-    delete _rowPapUndo[sid];
-    recomputeDerivedPrices();
-    const undoBtn = document.getElementById('rowPapUndo_' + sid);
-    if (undoBtn) undoBtn.style.display = 'none';
-    updateSeasonAdjustPreview(sid);
+    const last = seasonPriceHistory.get(sid)?.at(-1);
+    const inputs = seasonAdjustmentUndoInputs(sid, last);
+    if (!inputs.length) return;
+    inputs.forEach((input, index) => { input.value = last.changes[index].before; });
+    last.undone_at = new Date().toISOString();
+    finishSeasonAdjustment(sid);
 }
 
+function renderSeasonAdjustmentHistory(sid) {
+    const popover = document.getElementById('pap_row_' + sid);
+    const history = seasonPriceHistory.get(sid) || [];
+    renderPriceAdjustmentHistory(popover, history, seasonAdjustmentUndoInputs(sid, history.at(-1)).length, 'room');
+}
+
+function finishSeasonAdjustment(sid) {
+    recomputeDerivedPrices();
+    renderSeasonAdjustmentHistory(sid);
+    updateSeasonAdjustPreview(sid);
+    updateWorkspace();
+    saveDraftSoon();
+}
+
+/* ── Year shift (date ranges) ───────────────────────────── */
 function toggleYearShiftPopover(e) {
     e.stopPropagation();
     closeAllPopovers();
@@ -4181,11 +5330,27 @@ function shiftYears(n) {
 
 /* ── Close all popovers on outside click ─────────────── */
 function closeAllPopovers() {
-    document.querySelectorAll('.price-adjust-popover, .year-shift-popover').forEach(p => {
-        p.style.display = 'none';
-    });
+    if (openRateAdjustment) {
+        const { popover, trigger } = openRateAdjustment;
+        openRateAdjustment = null;
+        rateAdjustmentResize.disconnect();
+        if (popover.matches(':popover-open')) popover.hidePopover();
+        trigger.setAttribute('aria-expanded', 'false');
+    }
+    document.getElementById('yearShiftPopover').style.display = 'none';
 }
 document.addEventListener('click', closeAllPopovers);
+document.addEventListener('scroll', positionRateAdjustment, { capture: true, passive: true });
+window.addEventListener('resize', positionRateAdjustment);
+window.visualViewport?.addEventListener('resize', positionRateAdjustment);
+window.visualViewport?.addEventListener('scroll', positionRateAdjustment);
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && openRateAdjustment) {
+        const { trigger } = openRateAdjustment;
+        closeAllPopovers();
+        trigger.focus({ preventScroll: true });
+    }
+});
 
 /* ── Animated network background ───────────────────────────────────────── */
 (function initNetworkBg() {

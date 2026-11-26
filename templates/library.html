@@ -169,6 +169,35 @@
         font-size: .8em;
         font-weight: 600;
     }
+    .selection-bar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+        margin-bottom: 16px;
+    }
+    .selection-bar[hidden] { display: none; }
+    .selection-bar .btn { padding: 7px 11px; font-size: .8em; }
+    .selection-option, .contract-select {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        cursor: pointer;
+    }
+    .selection-option { font-size: .85em; }
+    .selection-bar input, .contract-select input {
+        width: 1rem;
+        height: 1rem;
+        accent-color: var(--accent);
+        cursor: pointer;
+    }
+    .selection-count { flex: 1; color: var(--muted); font-size: .82em; }
+    .btn-delete { background: var(--rose); color: #fff; }
+    .selection-bar .btn:disabled, .modal-actions .btn:disabled { opacity: .45; cursor: not-allowed; }
+    .contract-card.is-selected { border-color: var(--accent); }
+    .card-heading { display: flex; align-items: flex-start; gap: 8px; }
+    .contract-select { flex-shrink: 0; width: 26px; height: 28px; justify-content: center; }
+    .card-heading .card-hotel { min-width: 0; overflow-wrap: anywhere; }
 
     /* ── Main content ───────────────────────────────── */
     .page { max-width: 1300px; margin: 0 auto; padding: 32px 40px 60px; }
@@ -371,11 +400,25 @@
         padding: 28px 32px;
         max-width: 420px;
         width: 90%;
+        max-height: calc(100vh - 24px);
+        overflow: auto;
         text-align: center;
     }
     .modal h3 { font-family: 'Playfair Display', serif; font-size: 1.1em; margin-bottom: 10px; color: var(--rose); }
     .modal p  { font-size: .87em; color: var(--muted); margin-bottom: 22px; line-height: 1.5; }
     .modal-actions { display: flex; gap: 10px; justify-content: center; }
+    .delete-list {
+        max-height: 34vh;
+        overflow: auto;
+        margin: 0 0 18px;
+        padding: 0;
+        list-style: none;
+        text-align: left;
+        font-size: .84em;
+    }
+    .delete-list[hidden] { display: none; }
+    .delete-list li { padding: 6px 8px; overflow-wrap: anywhere; }
+    .delete-list li + li { border-top: 1px solid var(--border); }
 
     /* ── Toast ──────────────────────────────────────── */
     .toast {
@@ -484,6 +527,9 @@
         <option value="FB">FB — Full Board</option>
         <option value="RO">RO — Room Only</option>
     </select>
+    <select class="filter-sel" id="filterYear" aria-label="Contract year" onchange="onFilter()">
+        <option value="">All contract years</option>
+    </select>
     <select class="filter-sel" id="sortBy" onchange="onFilter()">
         <option value="newest">Newest first</option>
         <option value="oldest">Oldest first</option>
@@ -497,6 +543,12 @@
 
 <!-- Main -->
 <div class="page">
+    <div class="selection-bar" id="selectionBar" hidden>
+        <label class="selection-option"><input type="checkbox" id="selectPage"> Select this page</label>
+        <span class="selection-count" id="selectionCount" role="status">0 selected</span>
+        <button type="button" class="btn btn-ghost" id="clearSelection" disabled>Clear selection</button>
+        <button type="button" class="btn btn-delete" id="deleteSelected" disabled>Delete selected</button>
+    </div>
     <div id="stateBox" class="state-box">
         <div class="icon">⏳</div>
         <h3>Loading contracts…</h3>
@@ -507,19 +559,20 @@
 </div>
 
 <!-- Delete modal -->
-<div class="modal-overlay" id="deleteModal">
+<div class="modal-overlay" id="deleteModal" role="dialog" aria-modal="true" aria-labelledby="deleteTitle" aria-describedby="deleteMsg" tabindex="-1">
     <div class="modal">
-        <h3>🗑 Delete Contract?</h3>
-        <p id="deleteMsg">This will permanently remove the folder and all its files. This cannot be undone.</p>
+        <h3 id="deleteTitle">Delete contract?</h3>
+        <p id="deleteMsg" aria-live="polite">This will permanently remove the folder and all its files.</p>
+        <ul id="deleteList" class="delete-list" hidden></ul>
         <div class="modal-actions">
-            <button class="btn btn-ghost" onclick="closeDeleteModal()">Cancel</button>
-            <button class="btn" style="background:var(--rose);color:#fff;" onclick="confirmDelete()">Yes, Delete</button>
+            <button type="button" class="btn btn-ghost" id="cancelDeleteBtn" onclick="closeDeleteModal()">Cancel</button>
+            <button type="button" class="btn btn-delete" id="confirmDeleteBtn" onclick="confirmDelete()">Delete</button>
         </div>
     </div>
 </div>
 
 <!-- Toast -->
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status"></div>
 <div class="date-preview" id="datePreview" role="tooltip" aria-hidden="true"></div>
 
 <script>
@@ -527,35 +580,67 @@ const PER_PAGE = 12;
 let allContracts = [];
 let filtered     = [];
 let currentPage  = 1;
-let pendingDelete = null;
+const selectedContracts = new Set();
+let pendingDelete = [];
+let deleteTrigger = null;
+let deleting = false;
+let loadingContracts = false;
 const datePreviewCache = new Map();
 let datePreviewTimer = null;
 let datePreviewCard = null;
 
 /* ── Load ─────────────────────────────────────────── */
 async function loadContracts() {
+    if (loadingContracts || deleting) return;
+    loadingContracts = true;
     showState('⏳', 'Loading contracts…', 'Scanning output folders');
     document.getElementById('cardsGrid').style.display = 'none';
+    document.getElementById('selectionBar').hidden = true;
     document.getElementById('pagination').innerHTML = '';
     try {
         const res  = await fetch('/api/contracts');
-        allContracts = await res.json();
+        const records = await res.json();
+        if (!res.ok || !Array.isArray(records)) throw new Error('The library is unavailable.');
+        allContracts = records;
+        const available = new Set(records.map(record => record.output_dir));
+        for (const dir of selectedContracts) if (!available.has(dir)) selectedContracts.delete(dir);
+        refreshYearFilter();
         onFilter();
     } catch(e) {
         showState('❌', 'Could not load contracts', e.message);
+    } finally {
+        loadingContracts = false;
     }
 }
 
 /* ── Filter + Sort ────────────────────────────────── */
-function onFilter() {
+function refreshYearFilter() {
+    const select = document.getElementById('filterYear');
+    const previous = select.value;
+    const years = new Set(allContracts.map(record => String(record.contract_year ?? '').trim()));
+    const hasUnknownYear = years.delete('');
+    if (previous.startsWith('year:')) years.add(previous.slice('year:'.length));
+    const options = [...years].sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+        .map(year => new Option(year, 'year:' + year));
+    if (hasUnknownYear || previous === 'missing') options.push(new Option('Year not recorded', 'missing'));
+    select.replaceChildren(new Option('All contract years', ''), ...options);
+    select.value = previous;
+}
+
+function onFilter({ resetPage = true } = {}) {
     const q      = document.getElementById('searchInput').value.toLowerCase().trim();
     const src    = document.getElementById('filterSource').value;
     const plan   = document.getElementById('filterPlan').value;
+    const year   = document.getElementById('filterYear').value;
     const sortBy = document.getElementById('sortBy').value;
 
     filtered = allContracts.filter(c => {
         if (src  && c.source    !== src)  return false;
         if (plan && c.base_plan !== plan) return false;
+        if (year) {
+            const contractYear = String(c.contract_year ?? '').trim();
+            if (year !== (contractYear ? 'year:' + contractYear : 'missing')) return false;
+        }
         if (q) {
             const hay = [c.hotel_name, c.hotel_group, c.location, c.base_plan, c.contract_year]
                           .join(' ').toLowerCase();
@@ -571,8 +656,34 @@ function onFilter() {
         return (a.created_at||'') < (b.created_at||'') ? 1 : -1; // newest
     });
 
-    currentPage = 1;
+    currentPage = resetPage ? 1 : Math.min(currentPage, Math.max(1, Math.ceil(filtered.length / PER_PAGE)));
     render();
+}
+
+function contractsOnPage() {
+    const start = (currentPage - 1) * PER_PAGE;
+    return filtered.slice(start, start + PER_PAGE);
+}
+
+function updateSelection() {
+    const count = selectedContracts.size;
+    const visibleIds = new Set(filtered.map(record => record.output_dir));
+    const outsideFilters = [...selectedContracts].filter(dir => !visibleIds.has(dir)).length;
+    const page = contractsOnPage().filter(record => record.output_dir);
+    const selectedOnPage = page.filter(record => selectedContracts.has(record.output_dir)).length;
+    const selectPage = document.getElementById('selectPage');
+    selectPage.disabled = !page.length;
+    selectPage.checked = page.length > 0 && selectedOnPage === page.length;
+    selectPage.indeterminate = selectedOnPage > 0 && !selectPage.checked;
+    document.getElementById('selectionBar').hidden = !page.length && !count;
+    document.getElementById('selectionCount').textContent = count + ' selected'
+        + (outsideFilters ? ' · ' + outsideFilters + ' outside filters' : '');
+    document.getElementById('clearSelection').disabled = !count;
+    document.getElementById('deleteSelected').disabled = !count;
+    for (const checkbox of document.querySelectorAll('.contract-select input')) {
+        checkbox.checked = selectedContracts.has(checkbox.value);
+        checkbox.closest('.contract-card').classList.toggle('is-selected', checkbox.checked);
+    }
 }
 
 /* ── Render ───────────────────────────────────────── */
@@ -585,24 +696,22 @@ function render() {
 
     if (!filtered.length) {
         grid.style.display = 'none';
+        grid.replaceChildren();
         showState('🔍', 'No contracts found',
             allContracts.length
                 ? 'Try adjusting your search or filters'
                 : 'Generate your first contract to see it here');
         document.getElementById('pagination').innerHTML = '';
+        updateSelection();
         return;
     }
 
     box.style.display  = 'none';
     grid.style.display = 'grid';
 
-    const total  = filtered.length;
-    const pages  = Math.ceil(total / PER_PAGE);
-    const start  = (currentPage - 1) * PER_PAGE;
-    const slice  = filtered.slice(start, start + PER_PAGE);
-
-    grid.innerHTML = slice.map(buildCard).join('');
-    renderPagination(pages);
+    grid.innerHTML = contractsOnPage().map(buildCard).join('');
+    renderPagination(Math.ceil(filtered.length / PER_PAGE));
+    updateSelection();
 }
 
 function buildCard(c) {
@@ -642,7 +751,12 @@ function buildCard(c) {
     <div class="contract-card" data-dir="${esc(dir)}" data-name="${esc(name)}" data-preview="${hasEdit ? '1' : '0'}" tabindex="0">
         <div class="card-strip ${src}"></div>
         <div class="card-body">
-            <div class="card-hotel">${esc(name)}${yr ? ' <span style="font-size:.75em;color:var(--muted);font-family:Outfit,sans-serif;font-weight:400;">('+yr+')</span>' : ''}</div>
+            <div class="card-heading">
+                ${dir ? `<label class="contract-select" title="Select contract">
+                    <input type="checkbox" value="${esc(dir)}" aria-label="Select ${esc(name)}${yr ? ' (' + esc(yr) + ')' : ''}">
+                </label>` : ''}
+                <div class="card-hotel">${esc(name)}${yr ? ' <span style="font-size:.75em;color:var(--muted);font-family:Outfit,sans-serif;font-weight:400;">('+esc(yr)+')</span>' : ''}</div>
+            </div>
             <div class="card-meta">
                 ${group !== 'Single' ? `<span class="tag tag-group">🏢 ${esc(group)}</span>` : `<span class="tag tag-group">🏨 Single</span>`}
                 ${loc  ? `<span class="tag tag-loc">📍 ${esc(loc)}</span>` : ''}
@@ -659,7 +773,7 @@ function buildCard(c) {
             ${editBtn}
             ${csvBtn}
             ${xlsxBtn}
-            <button class="card-btn cb-del" data-action="delete" data-dir="${esc(dir)}" data-name="${esc(name)}" title="Delete folder">🗑 Delete</button>
+            <button class="card-btn cb-del" data-action="delete" data-dir="${esc(dir)}" title="Delete folder">🗑 Delete</button>
         </div>
     </div>`;
 }
@@ -790,38 +904,80 @@ async function editContract(dir) {
 }
 
 /* ── Delete ───────────────────────────────────────── */
-function deleteContract(dir, name) {
-    if (!dir || dir === 'null' || dir === 'undefined') {
-        alert('Cannot delete: invalid folder');
-        return;
-    }
-    pendingDelete = dir;
-    document.getElementById('deleteMsg').textContent = `"${name}" and all its files will be permanently deleted. This cannot be undone.`;
+function openDeleteModal(records) {
+    if (deleting || loadingContracts || !records.length) return;
+    hideDatePreview();
+    pendingDelete = records;
+    deleteTrigger = document.activeElement;
+    const count = records.length;
+    document.getElementById('deleteTitle').textContent = count === 1 ? 'Delete contract?' : `Delete ${count} contracts?`;
+    document.getElementById('deleteMsg').textContent = 'The listed contracts and their files will be permanently deleted.';
+    const list = document.getElementById('deleteList');
+    list.replaceChildren(...records.map(record => {
+        const item = document.createElement('li');
+        item.textContent = [record.hotel_name || '(unnamed hotel)', record.contract_year, record.output_dir]
+            .filter(Boolean).join(' · ');
+        return item;
+    }));
+    list.hidden = false;
+    document.getElementById('confirmDeleteBtn').textContent = count === 1 ? 'Delete contract' : `Delete ${count} contracts`;
     document.getElementById('deleteModal').classList.add('show');
+    document.getElementById('cancelDeleteBtn').focus();
 }
 
 function closeDeleteModal() {
-    document.getElementById('deleteModal').classList.remove('show');
-    pendingDelete = null;
+    const modal = document.getElementById('deleteModal');
+    if (deleting || !modal.classList.contains('show')) return;
+    modal.classList.remove('show');
+    pendingDelete = [];
+    const fallback = document.getElementById('filterYear');
+    (deleteTrigger?.isConnected && !deleteTrigger.disabled ? deleteTrigger : fallback).focus();
+    deleteTrigger = null;
 }
 
 async function confirmDelete() {
-    if (!pendingDelete) return;
-    const dirToDelete = pendingDelete;
-    closeDeleteModal();
-    try {
-        const res = await fetch(`/api/contracts/${encodeURIComponent(dirToDelete)}`, {method:'DELETE'});
-        const r   = await res.json();
-        if (r.success) {
-            allContracts = allContracts.filter(c => c.output_dir !== dirToDelete);
-            showToast('ok', '✅ Contract deleted');
-            onFilter();
-        } else {
-            showToast('err', '❌ ' + (r.error || 'Delete failed'));
+    if (deleting || !pendingDelete.length) return;
+    deleting = true;
+    const confirmButton = document.getElementById('confirmDeleteBtn');
+    const cancelButton = document.getElementById('cancelDeleteBtn');
+    const message = document.getElementById('deleteMsg');
+    confirmButton.disabled = cancelButton.disabled = true;
+    document.getElementById('deleteModal').focus();
+    const removed = new Set();
+    let deletedCount = 0;
+    let failureCount = 0;
+    for (const [index, record] of pendingDelete.entries()) {
+        message.textContent = `Deleting ${index + 1} of ${pendingDelete.length}…`;
+        try {
+            const response = await fetch(`/api/contracts/${encodeURIComponent(record.output_dir)}`, { method: 'DELETE' });
+            const result = await response.json();
+            if (response.ok && result.success) {
+                removed.add(record.output_dir);
+                deletedCount++;
+            } else if (response.status === 404) {
+                removed.add(record.output_dir);
+            } else {
+                failureCount++;
+            }
+        } catch {
+            failureCount++;
         }
-    } catch(e) {
-        showToast('err', '❌ Network error');
     }
+    allContracts = allContracts.filter(record => !removed.has(record.output_dir));
+    for (const dir of removed) {
+        selectedContracts.delete(dir);
+        datePreviewCache.delete(dir);
+    }
+    refreshYearFilter();
+    onFilter({ resetPage: false });
+    deleting = false;
+    confirmButton.disabled = cancelButton.disabled = false;
+    closeDeleteModal();
+    const deleted = deletedCount ? `Deleted ${deletedCount} contract${deletedCount === 1 ? '' : 's'}.` : '';
+    const alreadyRemoved = removed.size - deletedCount;
+    const missing = alreadyRemoved ? `${alreadyRemoved} already removed.` : '';
+    const failed = failureCount ? `Could not delete ${failureCount} contract${failureCount === 1 ? '' : 's'}.` : '';
+    showToast(failureCount ? 'err' : 'ok', [deleted, missing, failed].filter(Boolean).join(' '));
 }
 
 /* ── Helpers ──────────────────────────────────────── */
@@ -844,6 +1000,44 @@ function showToast(type, msg) {
 document.getElementById('deleteModal').addEventListener('click', e => {
     if (e.target === document.getElementById('deleteModal')) closeDeleteModal();
 });
+document.getElementById('deleteModal').addEventListener('keydown', event => {
+    if (event.key === 'Escape') closeDeleteModal();
+    if (event.key !== 'Tab') return;
+    const buttons = [...event.currentTarget.querySelectorAll('button:not(:disabled)')];
+    if (!buttons.length) { event.preventDefault(); return; }
+    const first = buttons[0], last = buttons.at(-1);
+    if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+    }
+});
+
+document.getElementById('selectPage').addEventListener('change', event => {
+    for (const record of contractsOnPage()) {
+        if (!record.output_dir) continue;
+        if (event.target.checked) selectedContracts.add(record.output_dir);
+        else selectedContracts.delete(record.output_dir);
+    }
+    updateSelection();
+});
+document.getElementById('clearSelection').addEventListener('click', () => {
+    selectedContracts.clear();
+    updateSelection();
+});
+document.getElementById('deleteSelected').addEventListener('click', () => {
+    openDeleteModal(allContracts.filter(record => selectedContracts.has(record.output_dir)));
+});
+document.getElementById('cardsGrid').addEventListener('change', event => {
+    const checkbox = event.target.closest('.contract-select input');
+    if (!checkbox) return;
+    if (checkbox.checked) selectedContracts.add(checkbox.value);
+    else selectedContracts.delete(checkbox.value);
+    updateSelection();
+    hideDatePreview();
+});
 
 document.getElementById('cardsGrid').addEventListener('click', e => {
     const btn = e.target.closest('button[data-action]');
@@ -853,13 +1047,13 @@ document.getElementById('cardsGrid').addEventListener('click', e => {
     if (btn.dataset.action === 'edit') {
         editContract(dir);
     } else if (btn.dataset.action === 'delete') {
-        deleteContract(dir, btn.dataset.name || '');
+        openDeleteModal(allContracts.filter(record => record.output_dir === dir));
     }
 });
 
 document.getElementById('cardsGrid').addEventListener('mouseover', e => {
     const card = e.target.closest('.contract-card');
-    if (card && !card.contains(e.relatedTarget)) scheduleDatePreview(card);
+    if (card && !e.target.closest('.contract-select') && !card.contains(e.relatedTarget)) scheduleDatePreview(card);
 });
 document.getElementById('cardsGrid').addEventListener('mouseout', e => {
     const card = e.target.closest('.contract-card');
@@ -867,7 +1061,7 @@ document.getElementById('cardsGrid').addEventListener('mouseout', e => {
 });
 document.getElementById('cardsGrid').addEventListener('focusin', e => {
     const card = e.target.closest('.contract-card');
-    if (card) scheduleDatePreview(card);
+    if (card && !e.target.closest('.contract-select')) scheduleDatePreview(card);
 });
 document.getElementById('cardsGrid').addEventListener('focusout', e => {
     const card = e.target.closest('.contract-card');

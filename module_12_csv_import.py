@@ -7,9 +7,16 @@ JSON structure consumed by the manual editor.
 """
 
 import csv
+import math
+from bisect import bisect_left
 from collections import Counter, defaultdict
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+
+from module_14_guide_accommodation import guide_rate_covers_period, read_guide_accommodation_row
+from module_15_child_occupancy import read_child_occupancy_notes
+from module_13_date_supplements import age_band_key
+from module_16_rate_values import RATE_FIELDS, base_rate_values, single_supplement_for_room
 
 
 REQUIRED_COLUMNS = {
@@ -28,6 +35,9 @@ REQUIRED_COLUMNS = {
 }
 
 CSV_ENCODINGS = ("utf-8-sig", "cp1252", "latin-1")
+OWN_ROOM_RATE_SUFFIX = " - Children in Own Room"
+OWN_ROOM_RATE_PREFIX = "Children in own room pay "
+OWN_ROOM_RATE_END = "% of the adult rate."
 
 
 def import_generated_csv(csv_path):
@@ -44,10 +54,40 @@ def import_generated_csv(csv_path):
     if not rows:
         raise ValueError("CSV has no usable room/date rows")
 
+    row_count = len(rows)
+    guide_accommodation = None
+    guide_periods = []
+    own_room_rates = {}
+    regular_rows = []
+    for row in rows:
+        guide_row = read_guide_accommodation_row(row)
+        if guide_row is not None:
+            if guide_accommodation is not None and guide_row != guide_accommodation:
+                raise ValueError("CSV contains more than one guide / driver accommodation rate.")
+            guide_accommodation = guide_row
+            guide_periods.append((_normalise_date(row["start_date"]), _normalise_date(row["end_date"])))
+            continue
+        note = row.get("room_desc", "").rsplit("\n", 1)[-1]
+        if (row["room_name"].endswith(OWN_ROOM_RATE_SUFFIX)
+                and note.startswith(OWN_ROOM_RATE_PREFIX) and note.endswith(OWN_ROOM_RATE_END)):
+            age_key = (_int(row.get("min_age"), 0), _int(row.get("max_age"), 99))
+            own_room_rates[age_key] = _number(note[len(OWN_ROOM_RATE_PREFIX):-len(OWN_ROOM_RATE_END)])
+        else:
+            regular_rows.append(row)
+    if regular_rows:
+        rows = regular_rows
+    elif guide_accommodation:
+        raise ValueError("CSV needs guest room rates in addition to guide / driver accommodation.")
+    else:
+        own_room_rates.clear()
+
+    rows = _split_rate_dates(rows)
     hotel_name = _first_value(rows, "hotel_name")
     location_name = _first_value(rows, "location_name")
     hotel_desc = _first_value(rows, "hotel_desc")
-    room_desc = _first_value(rows, "room_desc")
+    room_desc, child_occupancy_rates = read_child_occupancy_notes(_first_value(rows, "room_desc"))
+    for age_key, percent in own_room_rates.items():
+        child_occupancy_rates.setdefault(age_key, {"own_room_pct": percent, "own_room_fixed": None})
     currency = _first_value(rows, "currency") or "USD"
     restricted = _first_value(rows, "inside_restricted_area") or "FALSE"
     ignore_margin = _first_value(rows, "ignore_proposal_margin") or "FALSE"
@@ -60,7 +100,7 @@ def import_generated_csv(csv_path):
 
     room_keys = []
     for row in rows:
-        key = (row.get("room_name") or "Room", _int(row.get("max_cap"), 1))
+        key = (row.get("room_name") or "Room", max(1, _int(row.get("max_cap"), 1)))
         if key not in room_keys:
             room_keys.append(key)
 
@@ -86,11 +126,19 @@ def import_generated_csv(csv_path):
     adult_key = _choose_adult_key(age_keys)
     adult_rows = []
     by_room_date_age = defaultdict(list)
+    exact_prices = {}
     for row in rows:
         dates = (_normalise_date(row.get("start_date")), _normalise_date(row.get("end_date")))
-        room_key = (row.get("room_name") or "Room", _int(row.get("max_cap"), 1))
+        room_key = (row.get("room_name") or "Room", max(1, _int(row.get("max_cap"), 1)))
         age_key = (_int(row.get("min_age"), 0), _int(row.get("max_age"), 99))
-        by_room_date_age[(room_key, dates, age_key)].append(row)
+        key = (room_key, dates, age_key)
+        amounts = _csv_rate_values(row)
+        if key in exact_prices:
+            if exact_prices[key] != amounts:
+                raise ValueError(f"Conflicting prices for {room_key[0]}, ages {age_key[0]}–{age_key[1]}, on {dates[0]}.")
+            continue
+        exact_prices[key] = amounts
+        by_room_date_age[key].append(row)
         if age_key == adult_key:
             adult_rows.append(row)
 
@@ -99,6 +147,9 @@ def import_generated_csv(csv_path):
     # back to the same season (for example: 300, 250, 300 => Season 1, 2, 1).
     price_signature_by_dates = {}
     prices_by_dates = {}
+    guide_season_dates = set()
+    if guide_accommodation and guide_accommodation["coverage"] == "selected":
+        guide_season_dates = {dates for dates in date_keys if guide_rate_covers_period(dates, guide_periods)}
     for dates in date_keys:
         prices = {}
         for room_key in room_keys:
@@ -112,17 +163,18 @@ def import_generated_csv(csv_path):
                     ),
                     None,
                 )
-            prices[col_by_room[room_key]] = _number(adult.get("cost")) if adult else 0.0
+            prices[col_by_room[room_key]] = _number(adult.get("cost")) if adult else None
 
         prices_by_dates[dates] = prices
         price_signature_by_dates[dates] = tuple(
-            prices[col_by_room[room_key]]
-            for room_key in room_keys
-        )
+            exact_prices.get((room_key, dates, age_key))
+            for room_key in room_keys for age_key in age_keys
+        ) + (dates in guide_season_dates,)
 
     season_rows = []
     sid_by_signature = {}
     sid_by_dates = {}
+    dates_by_sid = {}
     cost_matrix = {}
     for dates in date_keys:
         signature = price_signature_by_dates[dates]
@@ -133,12 +185,21 @@ def import_generated_csv(csv_path):
             sid_by_signature[signature] = sid
             season_rows.append({"sid": sid, "name": f"Season {season_number}"})
             cost_matrix[sid] = prices_by_dates[dates]
+            dates_by_sid[sid] = dates
         sid_by_dates[dates] = sid
 
     date_ranges = [
         {"sid": sid_by_dates[dates], "start": dates[0], "end": dates[1]}
         for dates in date_keys
     ]
+    if guide_accommodation:
+        if guide_accommodation["coverage"] == "selected":
+            guide_accommodation["season_ids"] = list(dict.fromkeys(
+                sid_by_dates[dates] for dates in date_keys if dates in guide_season_dates
+            ))
+        elif guide_accommodation["coverage"] == "exact":
+            (start, end), = set(guide_periods)
+            guide_accommodation.update(start=start, end=end)
 
     adult_hb = _mode_number(row.get("hb_supplement") for row in adult_rows)
     adult_fb = _mode_number(row.get("fb_supplement") for row in adult_rows)
@@ -146,7 +207,7 @@ def import_generated_csv(csv_path):
     for room in room_cols:
         matching = [
             row for row in adult_rows
-            if (row.get("room_name") or "Room", _int(row.get("max_cap"), 1)) == (room["name"], room["max_cap"])
+            if (row.get("room_name") or "Room", max(1, _int(row.get("max_cap"), 1))) == (room["name"], room["max_cap"])
         ]
         sgl = _mode_number(row.get("single_supplement") for row in matching)
         expected_auto = _mode_number(row.get("cost") for row in matching) if room["max_cap"] > 1 else 0
@@ -155,7 +216,8 @@ def import_generated_csv(csv_path):
 
     age_bands = []
     for min_age, max_age in age_keys:
-        label = _age_label((min_age, max_age), adult_key)
+        age_key = (min_age, max_age)
+        label = "child" if age_key in child_occupancy_rates else _age_label(age_key, adult_key)
         discount, discount_type = _infer_discount(
             rows=rows,
             age_key=(min_age, max_age),
@@ -178,8 +240,36 @@ def import_generated_csv(csv_path):
             "hbfb_mode": hbfb_mode,
             "child_hb": child_hb,
             "child_fb": child_fb,
+            "own_room_pct": None,
+            "own_room_fixed": None,
+            **child_occupancy_rates.get(age_key, {}),
             "notes": "Imported from generated CSV",
         })
+
+    corrections = {}
+    gaps = []
+    for sid, dates in dates_by_sid.items():
+        for room_key, room in zip(room_keys, room_cols):
+            col_id = room["colId"]
+            for age_key, band in zip(age_keys, age_bands):
+                exact = exact_prices.get((room_key, dates, age_key))
+                if exact is None:
+                    gaps.append({"sid": sid, "col_id": col_id, "min_age": age_key[0], "max_age": age_key[1]})
+                    continue
+                cost = cost_matrix[sid][col_id]
+                base_values = base_rate_values(cost, single_supplement_for_room(cost, room), band, adult_hb, adult_fb)
+                band_key = age_band_key(band["label"], *age_key)
+                for (kind, field), amount in zip(RATE_FIELDS.items(), exact):
+                    if amount == base_values[field]:
+                        continue
+                    key = (col_id, band_key, kind)
+                    if key not in corrections:
+                        corrections[key] = {
+                            "name": f"CSV import • {field.replace('_', ' ').title()} • {room['name']} • Ages {age_key[0]}–{age_key[1]}",
+                            "override_type": "season_override", "override_types": [kind], "csv_exact": True,
+                            "room_ids": [col_id], "bands": [band_key], "season_amounts": [],
+                        }
+                    corrections[key]["season_amounts"].append({"season_id": sid, "amount": amount, "amount_type": "usd"})
 
     year = _year_from_dates(date_ranges)
     return {
@@ -193,7 +283,7 @@ def import_generated_csv(csv_path):
         "room_desc": room_desc,
         "inside_restricted_area": restricted,
         "ignore_proposal_margin": ignore_margin,
-        "notes": "Imported from an existing generated CSV. Review before exporting.",
+        "notes": "Imported CSV rates. Review the Room Rates and any CSV import overrides in Extra Supplements before exporting.",
         "season_rows": season_rows,
         "room_cols": room_cols,
         "cost_matrix": cost_matrix,
@@ -203,16 +293,57 @@ def import_generated_csv(csv_path):
         "fb_supplement": adult_fb,
         "single_supplement": _mode_number(row.get("single_supplement") for row in adult_rows),
         "meal_costs": {"breakfast": 0, "lunch": 0, "dinner": 0},
-        "extra_supplements": [],
+        "extra_supplements": list(corrections.values()),
+        "csv_rate_gaps": gaps,
+        "guide_accommodation": guide_accommodation,
         "currency": currency,
         "detected_encoding": encoding,
         "import_summary": {
-            "rows": len(rows),
+            "rows": row_count,
             "rooms": len(room_cols),
             "date_ranges": len(date_ranges),
             "age_bands": len(age_bands),
+            "price_overrides": len(corrections),
         },
     }
+
+
+def _csv_rate_values(row):
+    values = []
+    for field in RATE_FIELDS.values():
+        value = row.get(field, "").replace(",", "")
+        try:
+            amount = float(value or ("0" if field != "cost" else ""))
+        except ValueError:
+            amount = float("nan")
+        if not math.isfinite(amount) or (field == "cost" and amount < 0):
+            raise ValueError(f"Enter a valid {field.replace('_', ' ')} for {row['room_name']} on {row['start_date']}.")
+        values.append(amount)
+    return tuple(values)
+
+
+def _split_rate_dates(rows):
+    date_cache = {}
+    ranges = []
+    cuts = set()
+    for row in rows:
+        keys = (row["start_date"], row["end_date"])
+        if keys not in date_cache:
+            try:
+                start, end = (datetime.strptime(_normalise_date(value), "%d/%m/%Y").toordinal() for value in keys)
+            except ValueError as exc:
+                raise ValueError(f"Invalid rate dates for {row['room_name']}.") from exc
+            if end < start:
+                raise ValueError(f"The end date is before the start for {row['room_name']}.")
+            date_cache[keys] = (start, end + 1)
+            cuts.update((start, end + 1))
+        ranges.append(date_cache[keys])
+    ordered = sorted(cuts)
+    labels = [(date.fromordinal(first).strftime("%d/%m/%Y"), date.fromordinal(stop - 1).strftime("%d/%m/%Y"))
+              for first, stop in zip(ordered, ordered[1:])]
+    return [{**row, "start_date": labels[index][0], "end_date": labels[index][1]}
+            for row, (start, stop) in zip(rows, ranges)
+            for index in range(bisect_left(ordered, start), bisect_left(ordered, stop))]
 
 
 def _read_csv_rows(csv_path):
