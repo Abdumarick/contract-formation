@@ -7,7 +7,7 @@ deployment. Commands must be run from the project folder unless stated otherwise
 
 ### Application requirements
 
-- Python and `pip` (use the same Python version used to test the project)
+- Python 3.10 or newer and `pip`. Use the same Python version in testing and production where possible.
 - The packages listed in `requirements.txt`
 - Poppler, required by `pdf2image` to convert scanned PDF pages to images
 - Tesseract OCR, required by `pytesseract` to read scanned documents
@@ -83,13 +83,16 @@ but that is not a complete production installation.
 
 ## 4. Local login test on one computer
 
-Run:
+In the configured virtual environment, bind the login test to localhost.
 
 ```powershell
-.\run_web.bat
+$testLogin = Get-Credential
+$env:APP_USERNAME = $testLogin.UserName
+$env:APP_PASSWORD = $testLogin.GetNetworkCredential().Password
+.\.venv\Scripts\python.exe -m waitress --listen=127.0.0.1:8081 --threads=4 web_interface:app
 ```
 
-Example answers:
+Example username and password for a local test.
 
 ```text
 Office username: Admin
@@ -107,8 +110,8 @@ Test all of the following:
 5. A CSV can be downloaded and reloaded.
 6. Deletion works only after confirmation in the interface.
 
-Keep the command window open. Press Ctrl+C to stop the server. Credentials entered
-by `run_web.bat` apply only to that running process and are requested again next time.
+Keep the command window open. Press Ctrl+C to stop the server. Close that terminal to
+discard the local test credentials from its environment.
 
 ## 5. Trusted office-network deployment
 
@@ -343,7 +346,7 @@ data and use a carefully reviewed repository-history cleanup if removal is requi
    python -m pip install -r requirements.txt
    ```
 
-5. Restart Waitress or the operating-system service.
+5. Restart the existing application process through its service manager or hosting panel.
 6. Repeat the functional tests in the pre-launch checklist.
 7. Roll back to the previous tested commit if critical checks fail.
 
@@ -358,51 +361,6 @@ team or stronger audit requirements, add individual accounts, roles, login throt
 password-reset procedures, and records showing who changed or deleted each contract.
 
 
-Absolutely — here’s a simple safe deploy checklist you can reuse every time.
-Before deploy
-Back up the server outputs/ folder
-Confirm your local changes work in the browser
-Make sure requirements.txt only includes needed packages
-Keep Python 3.9 compatibility in mind
-Avoid uploading .venv, .git, logs, and cache files
-Upload
-Zip only the app code and templates
-Include:*.py
-templates/
-requirements.txt
-passenger_wsgi.py if used
+## 14. Existing hosted rate app
 
-Upload into:~/public_html/ratesapp.kiwoitoafricasafaris.co.tz
-
-Extract directly in that folder, not into a nested subfolder
-Install/update dependencies
-If requirements.txt changed, run:.venv/bin/pip install -r requirements.txt
-
-Restart app
-Restart gunicorn so the new code loads
-If the setup uses systemd, the service should come back automatically
-Then hard refresh the site in the browser
-Verify
-Check local server response:http://127.0.0.1:5000/ should return 200
-
-Open the public URL:https://ratesapp.kiwoitoafricasafaris.co.tz
-
-Test the main flows:home page
-upload
-manual form
-library
-clear/reset
-mobile view
-
-If something breaks
-Check the log first:tail -30 gunicorn.log
-
-Look for:missing imports
-syntax errors
-template errors
-bad file paths
-Python 3.9 incompatibility
-
-The one rule I’d treat as sacred:
-always back up outputs/ before deploy, because that is production data now
-If you want, I can turn this into a very short “one-page deployment SOP” you can keep next to the project.
+The documented public site is `https://ratesapp.kiwoitoafricasafaris.co.tz/` and the documented application root is `~/public_html/ratesapp.kiwoitoafricasafaris.co.tz`. Use the hosting panel to confirm the root, Python interpreter, and process manager. The [README host update checklist](README.md#update-the-existing-host) covers backing up the app and its data, replacing source files, restarting the configured service, verifying the release, and rolling back.
