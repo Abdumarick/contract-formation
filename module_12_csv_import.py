@@ -16,7 +16,7 @@ from decimal import Decimal, InvalidOperation
 from module_14_guide_accommodation import guide_rate_covers_period, read_guide_accommodation_row
 from module_15_child_occupancy import read_child_occupancy_notes
 from module_13_date_supplements import age_band_key
-from module_16_rate_values import RATE_FIELDS, base_rate_values, single_supplement_for_room
+from module_16_rate_values import RATE_FIELDS, base_rate_values, room_rate_per_person, single_supplement_for_room
 
 
 REQUIRED_COLUMNS = {
@@ -57,15 +57,20 @@ def import_generated_csv(csv_path):
     row_count = len(rows)
     guide_accommodation = None
     guide_periods = []
+    guide_reference_prices = {}
     own_room_rates = {}
     regular_rows = []
     for row in rows:
         guide_row = read_guide_accommodation_row(row)
         if guide_row is not None:
+            period = (_normalise_date(row["start_date"]), _normalise_date(row["end_date"]))
+            reference_price = guide_row.pop("reference_price", None)
             if guide_accommodation is not None and guide_row != guide_accommodation:
                 raise ValueError("CSV contains more than one guide / driver accommodation rate.")
             guide_accommodation = guide_row
-            guide_periods.append((_normalise_date(row["start_date"]), _normalise_date(row["end_date"])))
+            guide_periods.append(period)
+            if reference_price is not None:
+                guide_reference_prices[period] = reference_price
             continue
         note = row.get("room_desc", "").rsplit("\n", 1)[-1]
         if (row["room_name"].endswith(OWN_ROOM_RATE_SUFFIX)
@@ -81,7 +86,7 @@ def import_generated_csv(csv_path):
     else:
         own_room_rates.clear()
 
-    rows = _split_rate_dates(rows)
+    rows = _split_rate_dates(rows, guide_reference_prices)
     hotel_name = _first_value(rows, "hotel_name")
     location_name = _first_value(rows, "location_name")
     hotel_desc = _first_value(rows, "hotel_desc")
@@ -117,6 +122,13 @@ def import_generated_csv(csv_path):
         })
 
     col_by_room = {(room["name"], room["max_cap"]): room["colId"] for room in room_cols}
+    reference_key = guide_accommodation.pop("source_room", None) if guide_accommodation else None
+    if reference_key is not None:
+        reference_room = next((room for room in room_cols if room["colId"] == col_by_room.get(reference_key)), None)
+        if reference_room is None:
+            raise ValueError("The guide / driver accommodation reference room is missing from the CSV.")
+        reference_room["cost_basis"] = guide_accommodation.pop("source_basis")
+        guide_accommodation["room_id"] = reference_room["colId"]
     age_keys = []
     for row in rows:
         key = (_int(row.get("min_age"), 0), _int(row.get("max_age"), 99))
@@ -163,13 +175,20 @@ def import_generated_csv(csv_path):
                     ),
                     None,
                 )
-            prices[col_by_room[room_key]] = _number(adult.get("cost")) if adult else None
+            price = _number(adult.get("cost")) if adult else None
+            if room_key == reference_key and price is not None:
+                if reference_room["cost_basis"] == "per_room":
+                    price = round(price * reference_room["max_cap"], 2)
+                # Recover the room-table rate before guest-specific festival charges or overrides.
+                price = next((base for period, base in guide_reference_prices.items()
+                              if guide_rate_covers_period(dates, [period])), price)
+            prices[col_by_room[room_key]] = price
 
         prices_by_dates[dates] = prices
         price_signature_by_dates[dates] = tuple(
             exact_prices.get((room_key, dates, age_key))
             for room_key in room_keys for age_key in age_keys
-        ) + (dates in guide_season_dates,)
+        ) + (dates in guide_season_dates, prices.get(col_by_room.get(reference_key)))
 
     season_rows = []
     sid_by_signature = {}
@@ -198,7 +217,11 @@ def import_generated_csv(csv_path):
                 sid_by_dates[dates] for dates in date_keys if dates in guide_season_dates
             ))
         elif guide_accommodation["coverage"] == "exact":
-            (start, end), = set(guide_periods)
+            if reference_key is None:
+                (start, end), = set(guide_periods)
+            else:
+                start = min((first for first, _ in guide_periods), key=_day_number)
+                end = max((last for _, last in guide_periods), key=_day_number)
             guide_accommodation.update(start=start, end=end)
 
     adult_hb = _mode_number(row.get("hb_supplement") for row in adult_rows)
@@ -256,7 +279,7 @@ def import_generated_csv(csv_path):
                 if exact is None:
                     gaps.append({"sid": sid, "col_id": col_id, "min_age": age_key[0], "max_age": age_key[1]})
                     continue
-                cost = cost_matrix[sid][col_id]
+                cost = room_rate_per_person(cost_matrix[sid][col_id], room)
                 base_values = base_rate_values(cost, single_supplement_for_room(cost, room), band, adult_hb, adult_fb)
                 band_key = age_band_key(band["label"], *age_key)
                 for (kind, field), amount in zip(RATE_FIELDS.items(), exact):
@@ -322,15 +345,19 @@ def _csv_rate_values(row):
     return tuple(values)
 
 
-def _split_rate_dates(rows):
+def _day_number(value):
+    return datetime.strptime(_normalise_date(value), "%d/%m/%Y").toordinal()
+
+
+def _split_rate_dates(rows, extra_periods=()):
     date_cache = {}
     ranges = []
-    cuts = set()
+    cuts = {day for first, last in extra_periods for day in (_day_number(first), _day_number(last) + 1)}
     for row in rows:
         keys = (row["start_date"], row["end_date"])
         if keys not in date_cache:
             try:
-                start, end = (datetime.strptime(_normalise_date(value), "%d/%m/%Y").toordinal() for value in keys)
+                start, end = map(_day_number, keys)
             except ValueError as exc:
                 raise ValueError(f"Invalid rate dates for {row['room_name']}.") from exc
             if end < start:

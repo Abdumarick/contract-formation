@@ -22,7 +22,7 @@ from module_12_csv_import import import_generated_csv
 from module_13_date_supplements import RatePeriodError, age_band_key, rate_periods
 from module_14_guide_accommodation import GUIDE_ACCOMMODATION_NAME, guide_accommodation_rate
 from module_15_child_occupancy import add_child_occupancy_notes
-from module_16_rate_values import RATE_FIELDS, base_rate_values, rate_gap_bands, single_supplement_for_room
+from module_16_rate_values import RATE_FIELDS, base_rate_values, rate_gap_bands, room_rate_per_person, single_supplement_for_room
 
 def normalise_date(s):
     """Accept DD/MM/YYYY or YYYY-MM-DD, return DD/MM/YYYY for CSV output."""
@@ -390,7 +390,7 @@ def manual_entry():
         hb_supplement, fb_supplement,
         meal_costs:   {breakfast, lunch, dinner},
         extra_supplements: [{name, override_type, override_types, ...}, ...],
-        guide_accommodation: {amount, basis, group_count, coverage, season_ids, start, end} or null,
+        guide_accommodation: {amount, price_type, room_id, basis, group_count, coverage, season_ids, start, end} or null,
     }
 
     Single supplement rule
@@ -462,11 +462,11 @@ def manual_entry():
                 {room.get('colId', '') for room in room_cols},
                 {age_band_key(band.get('label', 'adult'), int(band.get('min_age', 0)),
                               int(band.get('max_age', 99))) for band in age_bands},
-                season_name_map.keys(),
+                season_name_map,
             )
             error_field = 'guide_accommodation'
-            guide_rate = guide_accommodation_rate(data.get('guide_accommodation'), date_ranges)
-            if guide_rate and any(room.get('name', '').strip().casefold() == GUIDE_ACCOMMODATION_NAME.casefold()
+            guide_rates = guide_accommodation_rate(data.get('guide_accommodation'), date_ranges, cost_matrix, room_cols)
+            if guide_rates and any(room.get('name', '').strip().casefold() == GUIDE_ACCOMMODATION_NAME.casefold()
                                   for room in room_cols):
                 error_field = 'room_cols'
                 raise ValueError('A room already uses the name Guide / Driver Accommodation. '
@@ -519,10 +519,12 @@ def manual_entry():
         for room in room_cols:
             room_name    = room.get('name', 'Room')
             max_cap      = max(int(room.get('max_cap', 1)), 1)
-            basis        = room.get('cost_basis', 'per_room')
             col_id       = room.get('colId', '')
+            previous_rows = {}
 
-            for sid, start, end, active_charges in periods:
+            for sid, start, end, active_charges, starts_range in periods:
+                if starts_range:
+                    previous_rows.clear()
                 cell = (sid, col_id)
                 if cell in skipped_cells:
                     continue
@@ -537,10 +539,7 @@ def manual_entry():
 
                 raw_cost = float(cost_matrix[sid][col_id])
 
-                if basis == 'per_room':
-                    cost_pp = round(raw_cost / max_cap, 2)
-                else:
-                    cost_pp = raw_cost
+                cost_pp = room_rate_per_person(raw_cost, room)
 
                 sgl_supp = single_supplement_for_room(cost_pp, room)
 
@@ -591,7 +590,7 @@ def manual_entry():
                         return amt
                     return None
 
-                for band in age_bands:
+                for band_index, band in enumerate(age_bands):
                     label         = band.get('label', 'adult')
                     min_age       = int(band.get('min_age', 0))
                     max_age       = int(band.get('max_age', 99))
@@ -643,7 +642,13 @@ def manual_entry():
                             'single_supplement': single_supplement,
                         })
                     else:
-                        rows.append(row)
+                        # Keep each original season range intact wherever the exported prices agree.
+                        previous = previous_rows.get(band_index)
+                        if previous and all(previous[field] == row[field] for field in RATE_FIELDS.values()):
+                            previous['end_date'] = end_date
+                        else:
+                            rows.append(row)
+                            previous_rows[band_index] = row
 
         if previewing:
             if not stay:
@@ -653,23 +658,20 @@ def manual_entry():
                             'periods': _stay_preview(preview_periods, arrival, departure)})
         if not rows:
             return jsonify({'error': 'Enter at least one room rate for a covered date.', 'field': 'cost_matrix'}), 400
-        if guide_rate:
+        if guide_rates:
             guide_row = {
                 **rows[0],
                 'room_name': GUIDE_ACCOMMODATION_NAME,
-                'room_desc': guide_rate['description'],
                 'max_cap': 1,
                 'min_age': 0,
                 'max_age': 99,
                 'min_pax': 1,
                 'max_pax': 1,
-                'cost': guide_rate['amount'],
                 'single_supplement': 0,
                 'hb_supplement': 0,
                 'fb_supplement': 0,
             }
-            rows.extend({**guide_row, 'start_date': start, 'end_date': end}
-                        for start, end in guide_rate['periods'])
+            rows.extend({**guide_row, **rate} for rate in guide_rates)
 
         try:
             meta = _save_manual_contract(data, rows)

@@ -9,6 +9,12 @@ RATE_FIELDS = {
 }
 
 
+def room_rate_per_person(amount, room):
+    if room.get("cost_basis", "per_room") == "per_room":
+        return round(amount / max(1, int(room.get("max_cap", 1))), 2)
+    return amount
+
+
 def single_supplement_for_room(cost, room):
     override = float(room.get("sgl_override") or 0)
     if override > 0:

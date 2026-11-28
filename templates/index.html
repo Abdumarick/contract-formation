@@ -822,7 +822,7 @@
         }
         .supp-date-amounts { margin-top: 12px; }
         .supp-date-hint { margin-top: 8px; }
-        .sp-date-room-list { grid-column: 1 / -1; }
+        .sp-date-room-list, .sp-date-season-list { grid-column: 1 / -1; }
         .supplement-actions { display: flex; flex-wrap: wrap; gap: 0 8px; }
         .sa-header {
             display: flex;
@@ -1731,8 +1731,20 @@
                             aria-expanded="false" aria-controls="guideAccommodationFields">Guide / Driver Accommodation</button>
                     <div class="guide-fields" id="guideAccommodationFields" hidden>
                         <div class="field">
-                            <label for="guideAccommodationAmount">Price in USD</label>
+                            <label for="guideAccommodationPriceType">Price type</label>
+                            <select id="guideAccommodationPriceType">
+                                <option value="fixed">Fixed price</option>
+                                <option value="percent">Percentage of room rate</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label for="guideAccommodationAmount" id="guideAccommodationAmountLabel">Price in USD</label>
                             <input type="number" id="guideAccommodationAmount" min="0" step="0.01" placeholder="0.00">
+                        </div>
+                        <div class="field" hidden>
+                            <label for="guideAccommodationRoom">Reference room</label>
+                            <select id="guideAccommodationRoom" aria-describedby="guideAccommodationRoomHint"></select>
+                            <div class="supp-mini-hint" id="guideAccommodationRoomHint">Uses the selected room’s rate from the room table for each covered season.</div>
                         </div>
                         <div class="field">
                             <label for="guideAccommodationBasis">Charge basis</label>
@@ -2235,8 +2247,10 @@ function removeRow(id) {
     if (!row) return;
     const removedAgeBand = row.classList.contains('drow-ageband');
     const removedSupplement = row.classList.contains('supp-row');
+    const removedDateRange = row.classList.contains('drow-daterange');
     row.remove();
     if (removedAgeBand) refreshSuppBandSelects();
+    if (removedDateRange) refreshFestivalCalendarBounds();
     if (removedAgeBand || removedSupplement) {
         updateWorkspace();
         saveDraftSoon();
@@ -2803,6 +2817,9 @@ const guideAccommodation = {
     toggle: document.getElementById('guideAccommodationToggle'),
     fields: document.getElementById('guideAccommodationFields'),
     amount: document.getElementById('guideAccommodationAmount'),
+    amountLabel: document.getElementById('guideAccommodationAmountLabel'),
+    priceType: document.getElementById('guideAccommodationPriceType'),
+    room: document.getElementById('guideAccommodationRoom'),
     basis: document.getElementById('guideAccommodationBasis'),
     groups: document.getElementById('guideAccommodationGroups'),
     coverage: document.getElementById('guideAccommodationCoverage'),
@@ -2830,22 +2847,41 @@ function renderRateChecklist(container, options, selected) {
 }
 
 function refreshGuideSeasonOptions(selected = checkedRateOptions(guideAccommodation.seasons)) {
-    renderRateChecklist(guideAccommodation.seasons, getSeasonRows().map(season =>
+    renderSeasonChecklist(guideAccommodation.seasons, selected);
+}
+
+function renderSeasonChecklist(container, selected) {
+    renderRateChecklist(container, getSeasonRows().map(season =>
         ({ value: season.sid, label: season.name })), selected);
 }
 
+function refreshGuideRoomOptions(selected = guideAccommodation.room.value) {
+    const rooms = getRoomColumns().filter(room => room.name);
+    guideAccommodation.room.replaceChildren(new Option('Choose a room', ''), ...rooms.map(room => {
+        const duplicate = rooms.some(other => other !== room && other.name === room.name);
+        const capacity = duplicate && document.querySelector(`.room-cap-row[data-col="${room.colId}"] .rm-cap`)?.value;
+        return new Option(capacity ? `${room.name} (capacity ${capacity})` : room.name,
+            room.colId, false, room.colId === selected);
+    }));
+}
+
 function updateGuideAccommodationFields() {
-    const { basis, groups, coverage, seasons, start, end } = guideAccommodation;
+    const { amountLabel, priceType, room, basis, groups, coverage, seasons, start, end } = guideAccommodation;
+    const percent = priceType.value === 'percent';
+    room.parentElement.hidden = !percent;
+    amountLabel.textContent = percent ? 'Percentage (%)' : 'Price in USD';
     groups.parentElement.hidden = basis.value !== 'group';
     seasons.parentElement.hidden = coverage.value !== 'selected';
     start.parentElement.hidden = end.parentElement.hidden = coverage.value !== 'exact';
 }
 
 function loadGuideAccommodation(settings = null) {
-    const { toggle, fields, amount, basis, groups, coverage, start, end } = guideAccommodation;
+    const { toggle, fields, amount, priceType, basis, groups, coverage, start, end } = guideAccommodation;
     fields.hidden = !settings;
     toggle.setAttribute('aria-expanded', String(!fields.hidden));
     amount.value = settings?.amount ?? '';
+    priceType.value = settings?.price_type || 'fixed';
+    refreshGuideRoomOptions(settings?.room_id || '');
     basis.value = settings?.basis || 'person';
     groups.value = settings?.group_count ?? 1;
     coverage.value = settings?.coverage || 'all';
@@ -2856,10 +2892,12 @@ function loadGuideAccommodation(settings = null) {
 }
 
 function collectGuideAccommodation() {
-    const { fields, amount, basis, groups, coverage, seasons, start, end } = guideAccommodation;
+    const { fields, amount, priceType, room, basis, groups, coverage, seasons, start, end } = guideAccommodation;
     if (fields.hidden) return null;
     return {
         amount: amount.value === '' ? '' : amount.valueAsNumber,
+        price_type: priceType.value,
+        room_id: priceType.value === 'percent' ? room.value : '',
         basis: basis.value,
         group_count: basis.value === 'group' ? groups.valueAsNumber : 1,
         coverage: coverage.value,
@@ -2879,6 +2917,7 @@ guideAccommodation.toggle.addEventListener('click', () => {
 });
 guideAccommodation.basis.addEventListener('change', updateGuideAccommodationFields);
 guideAccommodation.coverage.addEventListener('change', updateGuideAccommodationFields);
+guideAccommodation.priceType.addEventListener('change', updateGuideAccommodationFields);
 
 function addDateRange(d = {}) {
     const id  = uid();
@@ -2918,6 +2957,18 @@ function addDateRange(d = {}) {
       <button class="del-btn" onclick="removeRow('${id}')">×</button>`;
     document.getElementById('dateRangeList').appendChild(div);
     if (autoStart) div.querySelector('.dr-start').dataset.autoLinked = '1';
+    refreshFestivalCalendarBounds();
+}
+
+function getCompleteDateRanges() {
+    const ranges = [];
+    document.querySelectorAll('#dateRangeList .drow-daterange').forEach(row => {
+        const sid = row.querySelector('.dr-season-sel').value;
+        const start = row.querySelector('.dr-start').value;
+        const end = row.querySelector('.dr-end').value;
+        if (sid && start && end) ranges.push({ sid, start: isoToDMY(start), end: isoToDMY(end) });
+    });
+    return ranges;
 }
 
 function copyDatesToNextYear() {
@@ -3131,7 +3182,7 @@ function addSuppRow(d = {}) {
           <label class="supp-label" for="suppType_${id}">Apply as</label>
           <select id="suppType_${id}" class="supp-input sp-override-type" onchange="toggleSuppOverride('${id}',this.value)">
             <option value="none">Add-on (no override)</option>
-            <option value="date_add">Add to rate on dates</option>
+            <option value="date_add">Festival supplement</option>
             <option value="season_override">Override prices</option>
           </select>
         </div>
@@ -3165,6 +3216,13 @@ function addSuppRow(d = {}) {
       <div class="supp-row-seasons sp-date-fields" hidden>
         <div class="supp-date-grid">
           <label class="supp-field">
+            <span class="supp-label">Coverage</span>
+            <select class="supp-input sp-date-coverage">
+              <option value="selected">Selected seasons</option>
+              <option value="exact">Exact dates</option>
+            </select>
+          </label>
+          <label class="supp-field">
             <span class="supp-label">First night</span>
             <input type="date" class="supp-input sp-date-start">
           </label>
@@ -3183,8 +3241,13 @@ function addSuppRow(d = {}) {
             <span id="dateRoomLabel_${id}" class="supp-label">Select rooms</span>
             <div class="sp-date-rooms rate-checklist" role="group" aria-labelledby="dateRoomLabel_${id}"></div>
           </div>
+          <div class="supp-field sp-date-season-list" hidden>
+            <span id="dateSeasonLabel_${id}" class="supp-label">Select seasons</span>
+            <div class="sp-date-seasons rate-checklist" role="group" aria-labelledby="dateSeasonLabel_${id}"></div>
+            <div class="supp-mini-hint">The supplement applies to every date range for each selected season.</div>
+          </div>
         </div>
-        <div class="supp-mini-hint supp-date-hint">Leave the last night blank for a one-night charge.</div>
+        <div class="supp-mini-hint supp-date-hint">Leave the last night blank for a one-night charge. A supplement can span seasons. Full season ranges keep their dates, and only rates that change within a range split in the CSV.</div>
         <div class="supp-date-amounts">
           <div class="sa-header">
             <span class="sa-title">USD per guest per night</span>
@@ -3200,6 +3263,12 @@ function addSuppRow(d = {}) {
     renderRateChecklist(div.querySelector('.sp-override-checklist'), SEASON_OVERRIDE_OPTIONS, selectedOverrides);
     div.querySelector('.sp-date-start').value = dmyToISO(d.start);
     div.querySelector('.sp-date-end').value = dmyToISO(d.end);
+    const dateCoverage = div.querySelector('.sp-date-coverage');
+    dateCoverage.value = d.coverage === 'selected' ? 'selected' : 'exact';
+    dateCoverage.addEventListener('change', () => updateFestivalCoverage(div));
+    renderSeasonChecklist(div.querySelector('.sp-date-seasons'), d.season_ids || []);
+    updateFestivalCoverage(div);
+    refreshFestivalCalendarBounds([div]);
     const roomScope = div.querySelector('.sp-date-room-scope');
     roomScope.value = d.room_scope === 'selected' ? 'selected' : 'all';
     roomScope.addEventListener('change', () => {
@@ -3226,6 +3295,31 @@ function toggleSuppOverride(rowId, val) {
     row.querySelector('.sp-date-room-list').hidden = row.querySelector('.sp-date-room-scope').value !== 'selected';
 }
 
+function updateFestivalCoverage(row) {
+    const selected = row.querySelector('.sp-date-coverage').value === 'selected';
+    row.querySelector('.sp-date-start').parentElement.hidden = selected;
+    row.querySelector('.sp-date-end').parentElement.hidden = selected;
+    row.querySelector('.supp-date-hint').hidden = selected;
+    row.querySelector('.sp-date-season-list').hidden = !selected;
+}
+
+function refreshFestivalCalendarBounds(rows = document.querySelectorAll('#extraSuppList .supp-row')) {
+    const dates = getCompleteDateRanges()
+        .map(range => [dmyToISO(range.start), dmyToISO(range.end)])
+        .filter(([first, last]) => first <= last).flat().sort();
+    const year = document.getElementById('m_year').value.trim();
+    const hasYear = /^[1-9]\d{3}$/.test(year);
+    const first = dates[0] || (hasYear ? `${year}-01-01` : '');
+    const last = dates.at(-1) || (hasYear ? `${year}-12-31` : '');
+    for (const row of rows) {
+        const start = row.querySelector('.sp-date-start');
+        const end = row.querySelector('.sp-date-end');
+        start.min = first;
+        start.max = end.max = last;
+        end.min = start.value && start.value >= first && (!last || start.value <= last) ? start.value : first;
+    }
+}
+
 function buildSuppSeasonOpts(selected = []) {
     const seasons = getSeasonRows();
     if (!seasons.length) return '<option value="" disabled>— add seasons first —</option>';
@@ -3237,6 +3331,9 @@ function buildSuppSeasonOpts(selected = []) {
 function refreshSuppSeasonSelects() {
     // Rebuild per-season amount grids when seasons change
     refreshSuppSeasonAmounts();
+    document.querySelectorAll('#extraSuppList .sp-date-seasons').forEach(container =>
+        renderSeasonChecklist(container, checkedRateOptions(container)));
+    refreshFestivalCalendarBounds();
 }
 
 function selectedOptions(sel) {
@@ -3249,6 +3346,7 @@ function refreshSuppRoomSelects() {
         fillSupplementRooms(select, cols, select.closest('.supp-row').dataset.csvExact === 'true', selectedOptions(select)));
     document.querySelectorAll('#extraSuppList .sp-date-rooms').forEach(container =>
         fillDatedSupplementRooms(container, checkedRateOptions(container)));
+    refreshGuideRoomOptions();
 }
 
 function fillSupplementRooms(select, rooms, csvExact, selected) {
@@ -3379,7 +3477,7 @@ document.getElementById('addDateRangeBtn').addEventListener('click', () => addDa
 document.getElementById('addBandBtn')     .addEventListener('click', () => addBandRow());
 document.getElementById('addSuppBtn')     .addEventListener('click', () => addSuppRow());
 document.getElementById('addDateSuppBtn') .addEventListener('click', () => {
-    addSuppRow({ override_type: 'date_add' });
+    addSuppRow({ override_type: 'date_add', coverage: 'selected' });
     document.querySelector('#extraSuppList .supp-row:last-child .sp-name').focus();
     updateWorkspace();
     saveDraftSoon();
@@ -3719,13 +3817,7 @@ function collectForm() {
     });
 
     // Date ranges
-    const date_ranges = [];
-    document.querySelectorAll('#dateRangeList .drow-daterange').forEach(row => {
-        const sid   = row.querySelector('.dr-season-sel').value;
-        const start = row.querySelector('.dr-start').value;  // YYYY-MM-DD from picker
-        const end   = row.querySelector('.dr-end').value;
-        if (sid && start && end) date_ranges.push({ sid, start: isoToDMY(start), end: isoToDMY(end) });
-    });
+    const date_ranges = getCompleteDateRanges();
 
     // Age bands
     const age_bands = [];
@@ -3780,6 +3872,8 @@ function collectForm() {
                 .map(input => [input.dataset.band, input.validity.badInput ? '' : input.valueAsNumber]));
             extra.push({
                 name, override_type, band_amounts,
+                coverage: row.querySelector('.sp-date-coverage').value,
+                season_ids: checkedRateOptions(row.querySelector('.sp-date-seasons')),
                 start: row.querySelector('.sp-date-start').value,
                 end: row.querySelector('.sp-date-end').value,
                 room_scope: row.querySelector('.sp-date-room-scope').value,
@@ -3884,11 +3978,16 @@ function validateForm(data) {
         && row.querySelector('.dr-start').value && row.querySelector('.dr-end').value);
     const orderedRanges = completeRanges.map(row => ({
         row, start: row.querySelector('.dr-start').value, end: row.querySelector('.dr-end').value,
+        name: row.querySelector('.dr-season-sel').selectedOptions[0].textContent,
     })).sort((a, b) => a.start.localeCompare(b.start));
     for (let index = 1; index < orderedRanges.length; index++) {
+        const previous = orderedRanges[index - 1];
         const current = orderedRanges[index];
-        if (current.start <= orderedRanges[index - 1].end) {
-            return issue(`Date ranges overlap on ${isoToDMY(current.start)}. A night can belong to one season.`,
+        if (current.start <= previous.end) {
+            const last = current.end < previous.end ? current.end : previous.end;
+            const dates = last === current.start ? isoToDMY(current.start)
+                : `${isoToDMY(current.start)} to ${isoToDMY(last)}`;
+            return issue(`${previous.name} and ${current.name} overlap on ${dates}. A night can belong to one season.`,
                 'pricing', current.row.querySelector('.dr-start'));
         }
     }
@@ -3922,10 +4021,17 @@ function validateForm(data) {
                 '.sp-override-checklist input');
         }
         if (supplement.override_type !== 'date_add') continue;
-        const label = supplement.name || 'Dated supplement';
-        if (!supplement.start) return warnAt(`Enter the first night for ${label}.`, '.sp-date-start');
-        if (supplement.end && supplement.start > supplement.end) {
-            return warnAt(`${label} ends before it starts.`, '.sp-date-end');
+        const label = supplement.name || 'Festival supplement';
+        if (supplement.coverage === 'selected') {
+            if (!supplement.season_ids.length) return warnAt(`Select the seasons for ${label}.`, '.sp-date-seasons input, .sp-date-coverage');
+            if (supplement.season_ids.some(sid => !data.date_ranges.some(range => range.sid === sid))) {
+                return issue(`Add dates for every season selected for ${label}.`, 'pricing', '#addDateRangeBtn');
+            }
+        } else {
+            if (!supplement.start) return warnAt(`Enter the first night for ${label}.`, '.sp-date-start');
+            if (supplement.end && supplement.start > supplement.end) {
+                return warnAt(`${label} ends before it starts.`, '.sp-date-end');
+            }
         }
         if (supplement.room_scope === 'selected' && !supplement.room_ids.length) {
             return warnAt(`Select the rooms that ${label} applies to.`, '.sp-date-rooms input');
@@ -3945,6 +4051,9 @@ function validateForm(data) {
     if (guide) {
         if (!Number.isFinite(guide.amount) || guide.amount < 0) {
             return issue('Enter a valid guide / driver accommodation price.', 'pricing', '#guideAccommodationAmount');
+        }
+        if (guide.price_type === 'percent' && !guide.room_id) {
+            return issue('Select a reference room for guide / driver accommodation.', 'pricing', '#guideAccommodationRoom');
         }
         if (guide.basis === 'group' && (!Number.isSafeInteger(guide.group_count) || guide.group_count < 1)) {
             return issue('Enter a whole number of groups of at least 1.', 'pricing', '#guideAccommodationGroups');
@@ -4419,6 +4528,7 @@ function initialiseAdvancedCards() {
 document.getElementById('manualFormWrap').addEventListener('input', e => {
     clearEditedFormWarning(e.target);
     if(e.target.classList.contains('dr-start')) delete e.target.dataset.autoLinked;
+    if (e.target.id === 'm_year') refreshFestivalCalendarBounds();
     updateWorkspace(); saveDraftSoon();
 });
 document.getElementById('manualFormWrap').addEventListener('change', e => {
@@ -4429,6 +4539,7 @@ document.getElementById('manualFormWrap').addEventListener('change', e => {
             nextStart.value=next.toISOString().slice(0,10); nextStart.dataset.autoLinked='1';
         }
     }
+    if (e.target.closest('#dateRangeList') || e.target.classList.contains('sp-date-start')) refreshFestivalCalendarBounds();
     updateWorkspace(); saveDraftSoon();
 });
 window.addEventListener('load', () => setTimeout(() => {
@@ -4800,6 +4911,7 @@ function reloadContractData(data, { scroll = true } = {}) {
     loadGuideAccommodation(savedGuide ? {
         ...savedGuide,
         season_ids: (savedGuide.season_ids || []).map(sid => sidMap[sid]).filter(Boolean),
+        room_id: colIdMap[savedGuide.room_id],
     } : null);
 
     // ── Age bands ────────────────────────────────────────
@@ -4809,9 +4921,20 @@ function reloadContractData(data, { scroll = true } = {}) {
 
     // ── Extra supplements ────────────────────────────────
     document.getElementById('extraSuppList').innerHTML = '';
-    extraSupplements.forEach(xs => addSuppRow({
+    const previousRanges = new Map(dateRanges.map(range => [range.range_id, range]));
+    const supplements = extraSupplements.flatMap(supplement => {
+        if (supplement.coverage !== 'ranges') return [supplement];
+        // Retain prices from contracts saved while date-range selection was available.
+        const ids = [...new Set(supplement.range_ids || [])];
+        return (ids.length ? ids : [null]).map(id => {
+            const range = previousRanges.get(id);
+            return { ...supplement, coverage: 'exact', start: range?.start || '', end: range?.end || '' };
+        });
+    });
+    supplements.forEach(xs => addSuppRow({
         ...xs,
         room_ids: (xs.room_ids || []).map(id => colIdMap[id]).filter(Boolean),
+        season_ids: (xs.season_ids || []).map(sid => sidMap[sid]).filter(Boolean),
         season_amounts: !xs.csv_exact ? xs.season_amounts : (xs.season_amounts || [])
             .filter(amount => sidMap[amount.season_id])
             .map(amount => ({ ...amount, season_id: sidMap[amount.season_id] })),
@@ -5326,6 +5449,7 @@ function shiftYears(n) {
     if (el) el.innerHTML = ranges.length
         ? ranges.map(r => `${r.name}: ${r.start||'?'} → ${r.end||'?'}`).join('<br>')
         : '<em>No dates set</em>';
+    refreshFestivalCalendarBounds();
 }
 
 /* ── Close all popovers on outside click ─────────────── */

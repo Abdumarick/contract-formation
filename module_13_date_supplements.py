@@ -15,14 +15,15 @@ class RatePeriodError(ValueError):
         self.index = index
 
 
-def rate_periods(date_ranges, supplements, room_ids, band_keys, season_ids):
-    """Yield season, inclusive start/end, and active charges for each period."""
+def rate_periods(date_ranges, supplements, room_ids, band_keys, season_names):
+    """Return priced periods, retaining the start of each original season range."""
     dated = [(index, rule) for index, rule in enumerate(supplements)
              if rule.get("override_type") == DATE_SUPPLEMENT_TYPE]
     base = []
+    ranges_by_id = {}
     for index, item in enumerate(date_ranges):
         sid = item.get("sid")
-        if sid not in season_ids:
+        if sid not in season_names:
             raise RatePeriodError("Choose a valid season for this date range.", "date_ranges", index)
         try:
             start, end = _day(item["start"]), _day(item["end"])
@@ -31,25 +32,52 @@ def rate_periods(date_ranges, supplements, room_ids, band_keys, season_ids):
         if end < start:
             raise RatePeriodError("End date must be on or after the start date.", "date_ranges", index)
         base.append((sid, start, end))
+        range_id = item.get("range_id")
+        if isinstance(range_id, str) and range_id:
+            if range_id in ranges_by_id:
+                raise RatePeriodError("Two season date ranges have the same reference.", "date_ranges", index)
+            ranges_by_id[range_id] = (start, end)
     ordered_ranges = sorted(enumerate(base), key=lambda item: item[1][1])
-    for (_, (_, _, previous_end)), (index, (_, start, _)) in zip(ordered_ranges, ordered_ranges[1:]):
+    for (_, (previous_sid, _, previous_end)), (index, (sid, start, end)) in zip(ordered_ranges, ordered_ranges[1:]):
         if start <= previous_end:
-            raise RatePeriodError(f"Date ranges overlap on {_format_day(start)}. A night can belong to one season.",
-                                  "date_ranges", index)
+            last = min(previous_end, end)
+            dates = _format_day(start) if last == start else f"{_format_day(start)} to {_format_day(last)}"
+            raise RatePeriodError(
+                f"{season_names[previous_sid]} and {season_names[sid]} overlap on {dates}. "
+                "A night can belong to one season.", "date_ranges", index,
+            )
     coverage = sorted((start, end) for _, start, end in base)
 
     rules = []
     for index, item in dated:
-        label = item.get("name") or "Dated supplement"
-        try:
-            start = _day(item["start"])
-            end = _day(item.get("end") or item["start"])
-        except (KeyError, TypeError, ValueError) as exc:
-            raise RatePeriodError(f"{label} needs a valid date or date range.", "extra_supplements", index) from exc
-        if end < start:
-            raise RatePeriodError(f"{label} ends before it starts.", "extra_supplements", index)
-        if not _has_coverage(start, end, coverage):
-            raise RatePeriodError(f"{label} needs exactly one season rate for every night it covers.", "date_ranges")
+        label = item.get("name") or "Festival supplement"
+        mode = item.get("coverage", "exact")
+        if mode == "ranges":
+            ids = item.get("range_ids")
+            if not isinstance(ids, list) or not ids or any(not isinstance(key, str) or key not in ranges_by_id for key in ids):
+                raise RatePeriodError(f"Select existing season date ranges for {label}.", "extra_supplements", index)
+            ranges = [ranges_by_id[key] for key in dict.fromkeys(ids)]
+        elif mode == "selected":
+            ids = item.get("season_ids")
+            if not isinstance(ids, list) or not ids or any(not isinstance(sid, str) or sid not in season_names for sid in ids):
+                raise RatePeriodError(f"Select the seasons for {label}.", "extra_supplements", index)
+            ranges = [(start, end) for sid, start, end in base if sid in ids]
+            if set(ids) - {sid for sid, _, _ in base}:
+                raise RatePeriodError(f"Add dates for every season selected for {label}.", "date_ranges")
+        else:
+            try:
+                start = _day(item["start"])
+                end = _day(item.get("end") or item["start"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise RatePeriodError(f"{label} needs a valid date or date range.", "extra_supplements", index) from exc
+            if end < start:
+                raise RatePeriodError(f"{label} ends before it starts.", "extra_supplements", index)
+            uncovered = first_uncovered_day(start, end, coverage)
+            if uncovered is not None:
+                raise RatePeriodError(f"{label} covers {_format_day(uncovered)}, which has no season rate. "
+                                      "Add a season date range for this night or change the supplement dates.",
+                                      "date_ranges")
+            ranges = [(start, end)]
 
         selected_rooms = item.get("room_ids")
         if item.get("room_scope", "all") == "selected":
@@ -70,7 +98,7 @@ def rate_periods(date_ranges, supplements, room_ids, band_keys, season_ids):
         if not amounts:
             raise RatePeriodError(f"Enter a positive amount for at least one age band in {label}.",
                                   "extra_supplements", index)
-        rules.append((start, end, rooms, amounts))
+        rules.extend((start, end, rooms, amounts) for start, end in ranges)
 
     periods = []
     for sid, start, end in base:
@@ -82,7 +110,7 @@ def rate_periods(date_ranges, supplements, room_ids, band_keys, season_ids):
         for first, stop in zip(ordered, ordered[1:]):
             active = [(rooms, amounts) for rule_start, rule_end, rooms, amounts in intersecting
                       if rule_start <= first <= rule_end]
-            periods.append((sid, _format_day(first), _format_day(stop - 1), active))
+            periods.append((sid, _format_day(first), _format_day(stop - 1), active, first == start))
     return periods
 
 
@@ -101,13 +129,14 @@ def _format_day(day):
     return date.fromordinal(day).strftime(DATE_FORMAT)
 
 
-def _has_coverage(start, end, coverage):
+def first_uncovered_day(start, end, coverage):
+    """Find the first missing ordinal in a range using ordered season coverage."""
     next_day = start
     for base_start, base_end in coverage:
         first, last = max(start, base_start), min(end, base_end)
         if first > last:
             continue
         if first != next_day:
-            return False
+            return next_day
         next_day = last + 1
-    return next_day == end + 1
+    return next_day if next_day <= end else None
